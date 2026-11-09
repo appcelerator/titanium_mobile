@@ -16,7 +16,7 @@ jobs:
     steps:
     - name: Repository Dispatch
       if: github.event.workflow_run.conclusion == 'success'
-      uses: peter-evans/repository-dispatch@v3
+      uses: peter-evans/repository-dispatch@v4
       with:
         event-type: regen-builds
         # Not the repository's old name, tidev/titanium-www. GitHub answers a
