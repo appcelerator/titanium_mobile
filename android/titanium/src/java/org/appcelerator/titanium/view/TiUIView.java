@@ -853,6 +853,11 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 				((TiCompositeLayout) nativeView).setEnableHorizontalWrap(TiConvert.toBoolean(newValue, true));
 			}
 			layoutNativeView();
+		} else if (key.equals(TiC.PROPERTY_GAP)) {
+			if (nativeView instanceof TiCompositeLayout) {
+				((TiCompositeLayout) nativeView).setGap(TiConvert.toTiDimension(newValue, TiDimension.TYPE_WIDTH));
+			}
+			layoutNativeView();
 		} else if (key.equals(TiC.PROPERTY_WIDTH)) {
 			resetPostAnimationValues();
 			if (newValue != null) {
@@ -1126,6 +1131,13 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 			if (nativeView instanceof TiCompositeLayout) {
 				((TiCompositeLayout) nativeView)
 					.setEnableHorizontalWrap(TiConvert.toBoolean(d, TiC.PROPERTY_HORIZONTAL_WRAP, true));
+			}
+		}
+
+		if (d.containsKey(TiC.PROPERTY_GAP)) {
+			if (nativeView instanceof TiCompositeLayout) {
+				((TiCompositeLayout) nativeView)
+					.setGap(TiConvert.toTiDimension(d.get(TiC.PROPERTY_GAP), TiDimension.TYPE_WIDTH));
 			}
 		}
 

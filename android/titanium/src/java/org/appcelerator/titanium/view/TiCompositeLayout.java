@@ -79,6 +79,13 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 	private boolean enableHorizontalWrap = true;
 	private int horizontalLayoutLastIndexBeforeWrap = 0;
 	private int horizontalLayoutPreviousRight = 0;
+	private boolean horizontalLayoutIsRowStart = true;
+
+	/**
+	 * Space to insert between child views in a horizontal or vertical layout.
+	 * Also inserted between the rows of a wrapping horizontal layout. Null means no gap.
+	 */
+	private TiDimension gap;
 	int[] horizontal = new int[2];
 	int[] vertical = new int[2];
 	/**
@@ -629,6 +636,11 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 		int horizontalRowWidth = 0;
 		int horizontalRowHeight = 0;
 
+		// Used for the "gap" property of horizontal and vertical layouts.
+		int gap = getGapPixels();
+		boolean hasPreviousChild = false;
+		boolean horizontalRowHasChild = false;
+
 		// Hoist loop-invariant custom fill size checks.
 		boolean hasCustomFillWidth = (this.childFillWidth >= 0);
 		boolean hasCustomFillHeight = (this.childFillHeight >= 0);
@@ -640,7 +652,30 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 			// Compute padding once per child: used in both constrainChild and size accumulation.
 			int widthPadding = 0;
 			int heightPadding = 0;
+			// Gap in front of this child within its row. (Only applicable to wrapping horizontal layouts.)
+			int childGap = 0;
 			if (child.getVisibility() != View.GONE) {
+				// Insert the gap between this child and the previous one.
+				if ((gap > 0) && hasPreviousChild) {
+					if (isVerticalArrangement()) {
+						maxHeight += gap;
+					} else if (!enableHorizontalWrap) {
+						maxWidth += gap;
+					} else if (horizontalRowHasChild && (wRemain > gap)) {
+						// The row continues. The gap reduces the width that is left for this child.
+						wRemain -= gap;
+						childGap = gap;
+					} else {
+						// The row has no room behind the gap. This child starts the next row.
+						maxHeight += horizontalRowHeight + gap;
+						horizontalRowWidth = 0;
+						horizontalRowHeight = 0;
+						horizontalRowHasChild = false;
+						wRemain = w;
+					}
+				}
+				hasPreviousChild = true;
+
 				// Calculate remaining height to fill. (Only applicable to horizontal/vertical layouts.)
 				int hRemain = isDefaultArrangement() ? h : (h - maxHeight);
 
@@ -670,20 +705,23 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 					wRemain -= childWidth;
 					if (wRemain > 0) {
 						// Row has room for this view and can fit more.
-						horizontalRowWidth += childWidth;
+						horizontalRowWidth += childWidth + childGap;
+						horizontalRowHasChild = true;
 					} else if ((wRemain < 0) && (horizontalRowWidth > 0)) {
 						// View needs to be wrapped to the next row.
-						maxHeight += horizontalRowHeight;
+						maxHeight += horizontalRowHeight + gap;
 						horizontalRowWidth = childWidth;
 						horizontalRowHeight = childHeight;
+						horizontalRowHasChild = true;
 						wRemain = (w - childWidth);
 					} else {
 						// The row is completely full or it has been exceeded by one view.
-						horizontalRowWidth += childWidth;
+						horizontalRowWidth += childWidth + childGap;
 						maxHeight += Math.max(horizontalRowHeight, childHeight);
 						maxWidth = Math.max(maxWidth, horizontalRowWidth);
 						horizontalRowWidth = 0;
 						horizontalRowHeight = 0;
+						horizontalRowHasChild = false;
 						childHeight = 0;
 						wRemain = w;
 					}
@@ -941,6 +979,8 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 		}
 
 		int currentHeight = 0; // Used by vertical arrangement calcs
+		int gap = getGapPixels();
+		boolean hasPreviousChild = false;
 
 		for (int i = 0; i < count; i++) {
 			View child = getChildAt(i);
@@ -959,6 +999,7 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 						horizontalLayoutTopBuffer = 0;
 						horizontalLayoutLastIndexBeforeWrap = 0;
 						horizontalLayoutPreviousRight = 0;
+						horizontalLayoutIsRowStart = true;
 						// Always compute the row height, even with a single
 						// child. Without this, a one-child horizontal layout
 						// leaves horizontalLayoutLineHeight at 0, causing
@@ -982,6 +1023,9 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 					computePosition(this, params.optionLeft, params.optionCenterX, params.optionRight,
 									childMeasuredWidth, left, right, horizontal);
 					if (isVerticalArrangement()) {
+						if (hasPreviousChild) {
+							currentHeight += gap;
+						}
 						computeVerticalLayoutPosition(currentHeight, params.optionTop, childMeasuredHeight, top,
 													  vertical, bottom);
 						// Include bottom in height calculation for vertical
@@ -1031,6 +1075,7 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 				if (params.optionTop != null) {
 					currentHeight += params.optionTop.getAsPixels(this);
 				}
+				hasPreviousChild = true;
 			}
 		}
 
@@ -1091,7 +1136,11 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 
 		TiDimension optionLeft = params.optionLeft;
 		TiDimension optionRight = params.optionRight;
+		int gap = getGapPixels();
 		int left = horizontalLayoutCurrentLeft + horizontalLayoutPreviousRight;
+		if (!horizontalLayoutIsRowStart) {
+			left += gap;
+		}
 		int optionLeftValue = 0;
 		if (optionLeft != null) {
 			optionLeftValue = optionLeft.getAsPixels(this);
@@ -1109,6 +1158,9 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 			left = optionLeftValue;
 			right = measuredWidth + left;
 			horizontalLayoutTopBuffer = horizontalLayoutTopBuffer + horizontalLayoutLineHeight;
+			if (currentIndex != 0) {
+				horizontalLayoutTopBuffer += gap;
+			}
 			horizontalLayoutLineHeight = 0;
 		} else if (!enableHorizontalWrap && params.autoFillsWidth && params.sizeOrFillWidthEnabled) {
 			// If there is no wrap, and width is fill behavior, cap it off at
@@ -1119,6 +1171,7 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 		hpos[0] = left;
 		hpos[1] = right;
 		horizontalLayoutCurrentLeft = right;
+		horizontalLayoutIsRowStart = false;
 
 		if (enableHorizontalWrap) {
 			// Don't update row on the first iteration since we already do it
@@ -1153,11 +1206,15 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 		int rowHeight = 0;
 		int i = 0;
 		int parentHeight = getHeight();
+		int gap = getGapPixels();
 		horizontalLayoutLineHeight = 0;
 
 		for (i = currentIndex; i < getChildCount(); i++) {
 			View child = getChildAt(i);
 			// Calculate row width/height with padding
+			if (i > currentIndex) {
+				rowWidth += gap;
+			}
 			rowWidth += child.getMeasuredWidth() + getViewWidthPadding(child, getWidth());
 			rowHeight = child.getMeasuredHeight() + getViewHeightPadding(child, parentHeight);
 
@@ -1340,6 +1397,23 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 	public void setEnableHorizontalWrap(boolean enable)
 	{
 		enableHorizontalWrap = enable;
+	}
+
+	/**
+	 * Sets the space to insert between child views in a horizontal or vertical layout.
+	 * @param gap The space between child views. Can be null for no gap.
+	 */
+	public void setGap(TiDimension gap)
+	{
+		this.gap = gap;
+	}
+
+	private int getGapPixels()
+	{
+		if ((this.gap == null) || isDefaultArrangement()) {
+			return 0;
+		}
+		return Math.max(this.gap.getAsPixels(this), 0);
 	}
 
 	public void setProxy(TiViewProxy proxy)

@@ -148,6 +148,9 @@ static NSArray *scrollViewKeySequence;
         result += [thisChildProxy minimumParentWidthForSize:contentSize];
       }
     }
+    if ([subproxies count] > 1) {
+      result += layoutGap * ([subproxies count] - 1);
+    }
   } else {
     result = [super autoWidthForSize:contentSize];
   }
@@ -200,6 +203,9 @@ static NSArray *scrollViewKeySequence;
       } else {
         result += [thisChildProxy minimumParentHeightForSize:contentSize];
       }
+    }
+    if ([subproxies count] > 1) {
+      result += layoutGap * ([subproxies count] - 1);
     }
   } else if (TiLayoutRuleIsHorizontal(layoutProperties.layoutStyle)) {
     if (flexibleContentWidth) {
@@ -265,12 +271,14 @@ static NSArray *scrollViewKeySequence;
 
   if (TiLayoutRuleIsVertical(layoutProperties.layoutStyle)) {
     if (TiDimensionIsPercent(child->layoutProperties.height)) {
+      verticalLayoutBoundary += [self consumeLayoutGap];
       bounds.origin.y = verticalLayoutBoundary;
       bounds.size.height = [child minimumParentHeightForSize:viewBounds.size];
       verticalLayoutBoundary += bounds.size.height;
       return bounds;
     } else if (flexibleContentHeight) {
       // Match autoHeight behavior
+      verticalLayoutBoundary += [self consumeLayoutGap];
       if ([child heightIsAutoFill]) {
         bounds.origin.y = verticalLayoutBoundary;
         bounds.size.height = [child minimumParentHeightForSize:viewBounds.size];
@@ -287,6 +295,7 @@ static NSArray *scrollViewKeySequence;
   } else if (TiLayoutRuleIsHorizontal(layoutProperties.layoutStyle)) {
     if (flexibleContentWidth) {
       // Match autoWidth behavior
+      horizontalLayoutBoundary += [self consumeLayoutGap];
       bounds.origin.x = horizontalLayoutBoundary;
       bounds.size.width = [child minimumParentWidthForSize:viewBounds.size];
       horizontalLayoutBoundary += bounds.size.width;

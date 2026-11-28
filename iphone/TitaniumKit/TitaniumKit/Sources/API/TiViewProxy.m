@@ -517,6 +517,24 @@ LAYOUTPROPERTIES_SETTER(setMinHeight, minimumHeight, TiFixedValueRuleFromObject,
 
 LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self willChangeLayout])
 
+- (void)setGap:(id)value
+{
+  CHECK_LAYOUT_UPDATE(gap, value)
+  TiDimension result = TiDimensionFromObject(value);
+  layoutGap = TiDimensionIsDip(result) ? MAX(TiDimensionCalculateValue(result, 0), 0) : 0;
+  [self replaceValue:value forKey:@"gap" notification:YES];
+  [self willChangeLayout];
+}
+
+// Returns the gap to insert in front of the next child of the current layout pass.
+// The first child of a pass gets no gap.
+- (CGFloat)consumeLayoutGap
+{
+  CGFloat gap = layoutGapPending ? layoutGap : 0.0;
+  layoutGapPending = YES;
+  return gap;
+}
+
 // Special handling to try and avoid Apple's detection of private API 'layout'
 - (void)setValue:(id)value forUndefinedKey:(NSString *)key
 {
@@ -866,6 +884,7 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
     verticalLayoutBoundary = 0;
     horizontalLayoutBoundary = 0;
     horizontalLayoutRowHeight = 0;
+    layoutGapPending = NO;
   }
   CGRect sandBox = CGRectZero;
   CGFloat thisWidth = 0.0;
@@ -916,6 +935,7 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
     verticalLayoutBoundary = 0;
     horizontalLayoutBoundary = 0;
     horizontalLayoutRowHeight = 0;
+    layoutGapPending = NO;
   }
   CGRect sandBox = CGRectZero;
   CGFloat thisHeight = 0.0;
@@ -1523,6 +1543,11 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
       id horizontalWrap = [self valueForUndefinedKey:@"horizontalWrap"];
       if (horizontalWrap) {
         safeAreaProperties[@"horizontalWrap"] = horizontalWrap;
+      }
+
+      id gap = [self valueForUndefinedKey:@"gap"];
+      if (gap) {
+        safeAreaProperties[@"gap"] = gap;
       }
 
       windowProxy.safeAreaViewProxy = [[[TiUIViewProxy alloc] _initWithPageContext:[self pageContext] args:@[ safeAreaProperties ]] autorelease];
@@ -2547,6 +2572,7 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
 #ifndef TI_USE_AUTOLAYOUT
   if (TiLayoutRuleIsVertical(layoutProperties.layoutStyle)) {
     BOOL followsFillBehavior = TiDimensionIsAutoFill([child defaultAutoHeightBehavior:nil]);
+    verticalLayoutBoundary += [self consumeLayoutGap];
     bounds.origin.y = verticalLayoutBoundary;
     CGFloat boundingValue = bounds.size.height - verticalLayoutBoundary;
     if (boundingValue < 0) {
@@ -2610,6 +2636,16 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
   } else if (TiLayoutRuleIsHorizontal(layoutProperties.layoutStyle)) {
     BOOL horizontalWrap = TiLayoutFlagsHasHorizontalWrap(&layoutProperties);
     BOOL followsFillBehavior = TiDimensionIsAutoFill([child defaultAutoWidthBehavior:nil]);
+    CGFloat gap = [self consumeLayoutGap];
+    if (gap > 0.0) {
+      if (horizontalLayoutBoundary > 0.0) {
+        // The row continues. Put the gap between the previous child and this one.
+        horizontalLayoutBoundary += gap;
+      } else if (horizontalWrap) {
+        // The previous child closed its row. Put the gap between the rows.
+        verticalLayoutBoundary += gap;
+      }
+    }
     CGFloat boundingWidth = bounds.size.width - horizontalLayoutBoundary;
     CGFloat boundingHeight = bounds.size.height - verticalLayoutBoundary;
 
@@ -2681,7 +2717,7 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
       } else {
         // This is not the start of row. Move to next row
         horizontalLayoutBoundary = 0.0;
-        verticalLayoutBoundary += horizontalLayoutRowHeight;
+        verticalLayoutBoundary += horizontalLayoutRowHeight + gap;
         horizontalLayoutRowHeight = 0;
         bounds.origin.x = horizontalLayoutBoundary;
         bounds.origin.y = verticalLayoutBoundary;
@@ -2832,6 +2868,7 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
   verticalLayoutBoundary = 0.0;
   horizontalLayoutBoundary = 0.0;
   horizontalLayoutRowHeight = 0.0;
+  layoutGapPending = NO;
 
   if (!optimize) {
     OSAtomicTestAndSetBarrier(NEEDS_LAYOUT_CHILDREN, &dirtyflags);

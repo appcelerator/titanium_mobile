@@ -116,6 +116,8 @@ enum {
   CGFloat verticalLayoutBoundary;
   CGFloat horizontalLayoutBoundary;
   CGFloat horizontalLayoutRowHeight; // Note, this has nothing to do with table views.
+  CGFloat layoutGap; // Space between children in a horizontal or vertical layout.
+  BOOL layoutGapPending; // YES after the current layout pass placed its first child.
   int lastChildArranged;
 
   CGRect sandboxBounds;
@@ -586,6 +588,12 @@ enum {
 - (void)layoutChild:(TiViewProxy *)child optimize:(BOOL)optimize withMeasuredBounds:(CGRect)bounds;
 - (NSArray *)measureChildren:(NSArray *)childArray;
 - (CGRect)computeChildSandbox:(TiViewProxy *)child withBounds:(CGRect)bounds;
+
+/**
+ Returns the gap to insert in front of the next child of the current layout pass.
+ The first child of a pass gets no gap. Used by horizontal and vertical layouts.
+ */
+- (CGFloat)consumeLayoutGap;
 
 /**
  Tells the view to adjust its size and position according to the current layout constraints.
