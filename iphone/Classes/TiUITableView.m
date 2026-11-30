@@ -7,6 +7,7 @@
 #ifdef USE_TI_UITABLEVIEW
 
 #import "TiUITableView.h"
+#import "TiTableHeaderFooterWrapper.h"
 #import "TiUITableViewProxy.h"
 #import <TitaniumKit/ImageLoader.h>
 #import <TitaniumKit/TiApp.h>
@@ -1769,17 +1770,26 @@
   [[self tableView] setSeparatorColor:[color _color]];
 }
 
+- (void)resizeHeaderFooterView:(UIView *)view
+{
+  if ([view isKindOfClass:[TiTableHeaderFooterWrapper class]]) {
+    [(TiTableHeaderFooterWrapper *)view fitHeight];
+  } else {
+    [view setFrame:[view bounds]];
+  }
+}
+
 - (void)proxyDidRelayout:(id)sender
 {
   TiThreadPerformOnMainThread(
       ^{
         if ((sender == headerViewProxy) && (headerViewProxy != nil)) {
           UIView *headerView = [[self tableView] tableHeaderView];
-          [headerView setFrame:[headerView bounds]];
+          [self resizeHeaderFooterView:headerView];
           [[self tableView] setTableHeaderView:headerView];
         } else if ((sender == footerViewProxy) && (footerViewProxy != nil)) {
           UIView *footerView = [[self tableView] tableFooterView];
-          [footerView setFrame:[footerView bounds]];
+          [self resizeHeaderFooterView:footerView];
           [[self tableView] setTableFooterView:footerView];
         }
       },
@@ -1793,7 +1803,8 @@
     [[self proxy] forgetProxy:headerViewProxy];
     headerViewProxy = nil;
   }
-  [[self tableView] setTableHeaderView:[self titleViewForText:[TiUtils stringValue:args] footer:NO]];
+  UIView *view = [self titleViewForText:[TiUtils stringValue:args] footer:NO];
+  [[self tableView] setTableHeaderView:[TiTableHeaderFooterWrapper wrapperForView:view ofSection:NO]];
 }
 
 - (void)setFooterTitle_:(id)args
@@ -1803,7 +1814,8 @@
     [[self proxy] forgetProxy:footerViewProxy];
     footerViewProxy = nil;
   }
-  [[self tableView] setTableFooterView:[self titleViewForText:[TiUtils stringValue:args] footer:YES]];
+  UIView *view = [self titleViewForText:[TiUtils stringValue:args] footer:YES];
+  [[self tableView] setTableFooterView:[TiTableHeaderFooterWrapper wrapperForView:view ofSection:NO]];
 }
 
 - (void)setHeaderView_:(id)args
@@ -1812,7 +1824,7 @@
   if (args != nil) {
     TiUIView *view = (TiUIView *)[args view];
     UITableView *table = [self tableView];
-    [table setTableHeaderView:view];
+    [table setTableHeaderView:[TiTableHeaderFooterWrapper wrapperForView:view ofSection:NO]];
     if (headerViewProxy != nil) {
       [headerViewProxy setProxyObserver:nil];
       [[self proxy] forgetProxy:headerViewProxy];
@@ -1836,7 +1848,7 @@
   if (args != nil) {
     [args windowWillOpen];
     UIView *view = [args view];
-    [[self tableView] setTableFooterView:view];
+    [[self tableView] setTableFooterView:[TiTableHeaderFooterWrapper wrapperForView:view ofSection:NO]];
     if (footerViewProxy != nil) {
       [footerViewProxy setProxyObserver:nil];
       [[self proxy] forgetProxy:footerViewProxy];
@@ -2735,6 +2747,17 @@
   return MAX(0, rowWidth);
 }
 
+// Section header and footer views sit between the left and right safe area,
+// like row content, so they are measured at that width.
+- (CGSize)sectionViewSize
+{
+  CGSize size = tableview.bounds.size;
+  if (tableview.style != UITableViewStyleInsetGrouped && tableview.insetsContentViewsToSafeArea) {
+    size.width = MAX(0, size.width - tableview.safeAreaInsets.left - tableview.safeAreaInsets.right);
+  }
+  return size;
+}
+
 - (void)safeAreaInsetsDidChange
 {
   [super safeAreaInsetsDidChange];
@@ -2745,9 +2768,18 @@
     return;
   }
   rowSafeAreaInsets = insets;
-  if (tableview != nil && tableview.insetsContentViewsToSafeArea) {
-    [tableview reloadData];
+  if (tableview == nil || !tableview.insetsContentViewsToSafeArea) {
+    return;
   }
+  if (tableview.window == nil) {
+    // Not on screen, where UIKit warns about an update.
+    [tableview reloadData];
+    return;
+  }
+  // An empty update measures every row height again and keeps the cells, so
+  // the selection and an open swipe action stay. reloadData drops both.
+  [tableview beginUpdates];
+  [tableview endUpdates];
 }
 
 #ifdef TI_USE_AUTOLAYOUT
@@ -2775,13 +2807,13 @@
 - (UIView *)tableView:(UITableView *)ourTableView viewForHeaderInSection:(NSInteger)section
 {
   RETURN_IF_SEARCH_TABLE_VIEW(nil);
-  return [self sectionView:section forLocation:@"headerView" section:nil];
+  return [TiTableHeaderFooterWrapper wrapperForView:[self sectionView:section forLocation:@"headerView" section:nil] ofSection:YES];
 }
 
 - (UIView *)tableView:(UITableView *)ourTableView viewForFooterInSection:(NSInteger)section
 {
   RETURN_IF_SEARCH_TABLE_VIEW(nil);
-  return [self sectionView:section forLocation:@"footerView" section:nil];
+  return [TiTableHeaderFooterWrapper wrapperForView:[self sectionView:section forLocation:@"footerView" section:nil] ofSection:YES];
 }
 
 - (CGFloat)tableView:(UITableView *)ourTableView heightForHeaderInSection:(NSInteger)section
@@ -2800,7 +2832,7 @@
       size += viewLayout->height.value;
       break;
     case TiDimensionTypeAuto:
-      size += [viewProxy autoHeightForSize:[tableview bounds].size];
+      size += [viewProxy autoHeightForSize:[self sectionViewSize]];
       break;
     default:
       size += DEFAULT_SECTION_HEADERFOOTER_HEIGHT;
@@ -2848,7 +2880,7 @@
       size += viewLayout->height.value;
       break;
     case TiDimensionTypeAuto:
-      size += [viewProxy autoHeightForSize:[tableview bounds].size];
+      size += [viewProxy autoHeightForSize:[self sectionViewSize]];
       break;
     default:
       size += DEFAULT_SECTION_HEADERFOOTER_HEIGHT;
