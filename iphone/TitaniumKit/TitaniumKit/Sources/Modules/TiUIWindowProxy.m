@@ -168,6 +168,14 @@
   return @"Ti.UI.Window";
 }
 
+// Reports the documented default (true) to JS without storing it. Native code reads the stored value via
+// valueForUndefinedKey: and applies its own fallback: TiUIScrollView defaults to true, while
+// TiUtils configureController keeps the view controller's automaticallyAdjustsScrollViewInsets at NO.
+- (id)autoAdjustScrollViewInsets
+{
+  return [self valueForUndefinedKey:@"autoAdjustScrollViewInsets"] ?: NUMBOOL(YES);
+}
+
 - (void)dealloc
 {
   self.safeAreaViewProxy = nil;
