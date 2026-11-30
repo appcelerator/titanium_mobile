@@ -2745,9 +2745,18 @@
     return;
   }
   rowSafeAreaInsets = insets;
-  if (tableview != nil && tableview.insetsContentViewsToSafeArea) {
-    [tableview reloadData];
+  if (tableview == nil || !tableview.insetsContentViewsToSafeArea) {
+    return;
   }
+  if (tableview.window == nil) {
+    // Not on screen, where UIKit warns about an update.
+    [tableview reloadData];
+    return;
+  }
+  // An empty update measures every row height again and keeps the cells, so
+  // the selection and an open swipe action stay. reloadData drops both.
+  [tableview beginUpdates];
+  [tableview endUpdates];
 }
 
 #ifdef TI_USE_AUTOLAYOUT

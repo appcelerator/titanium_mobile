@@ -496,9 +496,18 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     return;
   }
   rowSafeAreaInsets = insets;
-  if (_tableView != nil && _tableView.insetsContentViewsToSafeArea) {
-    [_tableView reloadData];
+  if (_tableView == nil || !_tableView.insetsContentViewsToSafeArea) {
+    return;
   }
+  if (_tableView.window == nil) {
+    // Not on screen, where UIKit warns about an update.
+    [_tableView reloadData];
+    return;
+  }
+  // An empty update measures every row height again and keeps the cells, so
+  // the selection and an open swipe action stay. reloadData drops both.
+  [_tableView beginUpdates];
+  [_tableView endUpdates];
 }
 
 - (id)valueWithKey:(NSString *)key atIndexPath:(NSIndexPath *)indexPath
