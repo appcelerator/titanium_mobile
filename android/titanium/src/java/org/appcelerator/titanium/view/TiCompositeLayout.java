@@ -1124,7 +1124,8 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 		// cap the bottom to make sure views don't go off-screen when user
 		// supplies a height value that is >= screen
 		// height and this view is below another view in vertical layout.
-		int bottom = Math.min(top + measuredHeight, maxBottom);
+		// A gap or a top value can move the top below the cap. Keep the height at zero or above.
+		int bottom = Math.max(Math.min(top + measuredHeight, maxBottom), top);
 		pos[0] = top;
 		pos[1] = bottom;
 	}
