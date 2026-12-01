@@ -538,8 +538,9 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   [self updateHeaderFooterInsets];
   [_headerViewProxy parentSizeWillChange];
   [_footerViewProxy parentSizeWillChange];
-  if (_tableView.window == nil) {
-    // Not on screen, where UIKit warns about an update.
+  if (_tableView.window == nil || ![self tableMatchesData]) {
+    // Not on screen, where UIKit warns about an update, or the data has
+    // changed and the table has not been told yet, where an update throws.
     [_tableView reloadData];
     return;
   }
@@ -547,6 +548,20 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   // the selection and an open swipe action stay. reloadData drops both.
   [_tableView beginUpdates];
   [_tableView endUpdates];
+}
+
+- (BOOL)tableMatchesData
+{
+  NSInteger sectionCount = [self numberOfSectionsInTableView:_tableView];
+  if (sectionCount != [_tableView numberOfSections]) {
+    return NO;
+  }
+  for (NSInteger section = 0; section < sectionCount; section++) {
+    if ([self tableView:_tableView numberOfRowsInSection:section] != [_tableView numberOfRowsInSection:section]) {
+      return NO;
+    }
+  }
+  return YES;
 }
 
 - (id)valueWithKey:(NSString *)key atIndexPath:(NSIndexPath *)indexPath

@@ -2771,8 +2771,9 @@
   if (tableview == nil || !tableview.insetsContentViewsToSafeArea) {
     return;
   }
-  if (tableview.window == nil) {
-    // Not on screen, where UIKit warns about an update.
+  if (tableview.window == nil || ![self tableMatchesData]) {
+    // Not on screen, where UIKit warns about an update, or the data has
+    // changed and the table has not been told yet, where an update throws.
     [tableview reloadData];
     return;
   }
@@ -2780,6 +2781,20 @@
   // the selection and an open swipe action stay. reloadData drops both.
   [tableview beginUpdates];
   [tableview endUpdates];
+}
+
+- (BOOL)tableMatchesData
+{
+  NSInteger sectionCount = [self numberOfSectionsInTableView:tableview];
+  if (sectionCount != [tableview numberOfSections]) {
+    return NO;
+  }
+  for (NSInteger section = 0; section < sectionCount; section++) {
+    if ([self tableView:tableview numberOfRowsInSection:section] != [tableview numberOfRowsInSection:section]) {
+      return NO;
+    }
+  }
+  return YES;
 }
 
 #ifdef TI_USE_AUTOLAYOUT

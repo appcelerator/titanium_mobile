@@ -20,6 +20,7 @@
   // The table asks for a section view again on every reload.
   UIView *wrapper = view.superview.superview;
   if ([wrapper isKindOfClass:[TiTableHeaderFooterWrapper class]]) {
+    ((TiTableHeaderFooterWrapper *)wrapper)->ofSection = ofSection;
     return (TiTableHeaderFooterWrapper *)wrapper;
   }
   return [[[TiTableHeaderFooterWrapper alloc] initWithView:view ofSection:ofSection] autorelease];
@@ -65,6 +66,7 @@
   UIEdgeInsets insets = self.safeAreaInsets;
   CGSize size = self.bounds.size;
   CGFloat width = MAX(0, size.width - insets.left - insets.right);
+  BOOL widthChanged = width != contentView.bounds.size.width;
 
   // A table header or footer view is laid out in a box as tall as the table,
   // as it was without the wrapper.
@@ -76,15 +78,19 @@
     // width here too.
     CGSize oldSize = view.bounds.size;
     view.frame = CGRectMake(0, 0, width, ofSection ? size.height : oldSize.height);
-    if (CGSizeEqualToSize(oldSize, view.bounds.size) || ![view isKindOfClass:[TiUIView class]]) {
+    if (![view isKindOfClass:[TiUIView class]]) {
       continue;
     }
     TiViewProxy *proxy = (TiViewProxy *)[(TiUIView *)view proxy];
     if (ofSection) {
-      // The table has measured the view at this size already.
-      [proxy layoutChildren:NO];
-    } else {
-      // The height of the view can depend on its width.
+      if (!CGSizeEqualToSize(oldSize, view.bounds.size)) {
+        // The table has measured the view at this size already.
+        [proxy layoutChildren:NO];
+      }
+    } else if (widthChanged) {
+      // The height of the view can depend on the width it is laid out in.
+      // Only a new width counts: a view that is not as wide as the table is
+      // stretched above after every relayout, which must not start another.
       [proxy parentSizeWillChange];
     }
   }
