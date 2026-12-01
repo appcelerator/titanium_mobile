@@ -57,6 +57,7 @@ import android.view.ViewAnimationUtils;
 	TiC.PROPERTY_BACKGROUND_GRADIENT,
 	// border properties
 	TiC.PROPERTY_BORDER_COLOR,
+	TiC.PROPERTY_BORDER_DASH_PATTERN,
 	TiC.PROPERTY_BORDER_RADIUS,
 	TiC.PROPERTY_BORDER_WIDTH,
 	// layout / dimension (size/width/height have custom accessors)
@@ -1191,13 +1192,13 @@ public abstract class TiViewProxy extends KrollProxy
 		return TiUIHelper.getBackgroundColorForState(backgroundDrawable, TiUIHelper.BACKGROUND_DISABLED_STATE);
 	}
 
+	@Kroll.setProperty
 	public void setParent(TiViewProxy parent)
 	{
 		if (parent == null) {
 			this.parent = null;
 			return;
 		}
-
 		this.parent = new WeakReference<TiViewProxy>(parent);
 	}
 

@@ -2,7 +2,7 @@
   "name": "titanium-mobile",
   "description": "Titanium SDK",
   "type": "module",
-  "version": "14.0.0",
+  "version": "14.1.0",
   "moduleApiVersion": {
     "iphone": "2",
     "android": "4"
@@ -16,13 +16,14 @@
     "ipad",
     "ios"
   ],
-  "author": "TiDev, Inc. <npm@tidev.io>",
+  "author": "TiDev, Inc. <npm@titaniumsdk.com>",
   "scripts": {
     "android": "node ./build/scons cleanbuild android",
     "build": "node ./build/scons build",
     "build:local": "node ./build/scons build && node ./build/scons package --skip-zip && node ./build/scons install",
     "build:android": "npm run build -- android",
     "build:changelog": "conventional-changelog -n changelog/config.js -i CHANGELOG.md -s -p angular",
+    "build:release-notes": "node changelog/release-notes.js",
     "build:docs": "docgen apidoc -o ./dist",
     "build:ios": "npm run build -- ios",
     "clean": "node ./build/scons clean",
@@ -63,7 +64,7 @@
     "test:android": "npm run cleanbuild:android -- --skip-zip --no-docs --symlink && npm run test:integration -- android --sdk-version $npm_package_version",
     "test:android:onlyFailed": "npm run cleanbuild:android -- --skip-zip --no-docs --symlink && npm run test:integration -- android --sdk-version $npm_package_version --only-failed",
     "test:android:trace": "npm run cleanbuild:android -- --skip-zip --no-docs --symlink && npm run test:integration -- android --sdk-version $npm_package_version --log-level trace",
-    "test:cli": "JUNIT_REPORT_PATH=junit.cli.report.xml nyc mocha **/cli/tests/test-*.js build/**/test-*.js",
+    "test:cli": "JUNIT_REPORT_PATH=junit.cli.report.xml nyc mocha cli/tests/test-*.js **/cli/tests/test-*.js build/**/test-*.js",
     "test:ios": "npm run test:iphone",
     "test:ios:onlyFailed": "npm run test:iphone:onlyFailed",
     "test:ios:trace": "npm run test:iphone:trace",
@@ -95,7 +96,7 @@
     "@babel/core": "7.29.7",
     "@babel/types": "7.29.8",
     "@npmcli/arborist": "9.9.1",
-    "@xmldom/xmldom": "^0.9.10",
+    "@xmldom/xmldom": "^0.9.12",
     "always-tail": "0.2.0",
     "ansi-escapes": "7.3.0",
     "appc-tasks": "1.0.3",
@@ -106,8 +107,8 @@
     "ejs": "3.1.10",
     "fields": "0.1.24",
     "fs-extra": "11.4.0",
-    "ioslib": "6.0.0",
-    "liveview": "1.5.6",
+    "ioslib": "6.0.2",
+    "liveview": "1.6.0",
     "lodash.merge": "4.6.2",
     "markdown": "0.5.0",
     "moment": "2.30.1",
@@ -115,7 +116,7 @@
     "node-titanium-sdk": "6.1.0",
     "p-limit": "7.3.1",
     "pngjs": "7.0.0",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "simple-plist": "1.3.1",
     "sprintf": "0.1.5",
     "temp": "0.9.4",
@@ -140,29 +141,41 @@
     "core-js-compat": "3.50.0",
     "cz-conventional-changelog": "3.3.0",
     "folder-hash": "4.1.3",
-    "glob": "11.1.0",
+    "glob": "14.0.4",
     "husky": "9.1.7",
     "lint-staged": "16.4.0",
-    "mocha": "11.8.0",
+    "mocha": "12.0.3",
     "npm-run-all": "4.1.5",
     "nyc": "18.0.0",
     "oxlint": "1.77.0",
-    "rollup": "2.76.0",
+    "rollup": "2.80.0",
     "ssri": "13.0.1",
     "stream-splitter": "0.3.2",
     "strip-ansi": "7.2.0",
-    "titanium": "9.0.0",
+    "titanium": "^9.1.0",
     "titanium-docgen": "5.0.0"
   },
   "overrides": {
-    "yauzl": "3.4.0"
+    "yauzl": "3.4.0",
+    "debug": "^4.4.3",
+    "node-appc": "$node-appc",
+    "request": "npm:@cypress/request@^4.0.1",
+    "semver": "$semver",
+    "undici": "^8.12.2",
+    "xmldom": "npm:@xmldom/xmldom@^0.8.15",
+    "titanium": {
+      "@xmldom/xmldom": "^0.9.12"
+    },
+    "titanium-docgen": {
+      "markdown-it": "^14.3.3"
+    }
   },
   "repository": {
     "type": "git",
-    "url": "git://github.com/tidev/titanium_mobile.git"
+    "url": "git://github.com/tidev/titanium-sdk.git"
   },
   "vendorDependencies": {
-    "node": ">=20.18.1"
+    "node": ">=22.19.0"
   },
   "nyc": {
     "exclude": [
@@ -174,5 +187,9 @@
       "text"
     ]
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "allowScripts": {
+    "core-js@3.50.0": true,
+    "fsevents@2.3.3": true
+  }
 }

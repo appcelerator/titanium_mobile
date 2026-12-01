@@ -1,41 +1,65 @@
 name: Regen Docs
+
+# Tells the docs sites to recompile the SDK API docs.
+#
+# Fires on a change to apidoc/ and on a published release, rather than on every
+# merged pull request, so a direct push to main is not missed.
 on:
   workflow_dispatch:
   pull_request:
-    types: [ closed ]
-    paths: [ 'apidoc/**' ]
-    branches:
-    - master
-    - main
+    paths: ['apidoc/**']
+  push:
+    branches: [main]
+    # apidoc/ is the reference itself. The three package.json files are what
+    # titaniumsdk.com reads for the compatibility page - Node, JDK, Android
+    # SDK, Xcode and iOS ranges - and its regen captures them after every
+    # compile. Without them here, a change that only moves those ranges
+    # reached the site never, and the page stated the old requirements
+    # (TI-95). The pull_request trigger stays apidoc-only: it runs the
+    # apidoc lint, which those files do not affect.
+    paths:
+      - 'apidoc/**'
+      - 'package.json'
+      - 'android/package.json'
+      - 'iphone/package.json'
+  release:
+    types: [published]
 
 jobs:
   regen:
-    if: github.repository_owner == 'tidev' && (github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    name: Trigger Regen
-
+    name: Lint
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v6
-      with:
-        fetch-depth: 0
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-    - name: Setup node
-      uses: actions/setup-node@v6
-      with:
-        node-version: '24'
-        registry-url: 'https://registry.npmjs.org'
+      - name: Setup node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
 
-    - name: Install dependencies
-      run: npm ci
-      if: steps.node-cache.outputs.cache-hit != 'true'
+      - name: Install dependencies
+        run: npm ci
 
-    - run: npm run lint:docs
-      name: Lint
+      - name: Lint
+        run: npm run lint:docs
 
-    - name: Repository Dispatch
-      uses: peter-evans/repository-dispatch@v3
-      with:
-        event-type: regen-api-docs
-        token: ${{ secrets.REGEN_DOCS_GITHUB_TOKEN }}
-        repository: tidev/titanium-docs
+  # titaniumsdk.com. The dispatch lives in titaniumsdk.com so the payload shape is
+  # defined once for all 17 source repos instead of copied into each.
+  #
+  # Deliberately independent of the lint job. Gating the dispatch on it means an
+  # unrelated tooling problem stops the docs updating and nothing says so --
+  # ti.coremotion cannot run `npm ci` at all today because its lockfile is out of
+  # sync with its package.json. Genuinely malformed apidoc still cannot ship: the
+  # compile in titaniumsdk.com fails on it and commits nothing.
+  notify:
+    name: Notify titaniumsdk.com
+    # Skipped on pull_request: a proposed change gets linted, not published.
+    # Skipped in forks: they hold no dispatch token, so this would only ever
+    # produce a failing run. The allowlist in titaniumsdk.com is the actual
+    # boundary -- a fork's payload names the fork, which is not on it.
+    if: github.event_name != 'pull_request' && github.repository_owner == 'tidev'
+    uses: tidev/titaniumsdk.com/.github/workflows/notify-api-docs.yml@main
+    secrets:
+      dispatch-token: ${{ secrets.REGEN_DOCS_GITHUB_TOKEN }}

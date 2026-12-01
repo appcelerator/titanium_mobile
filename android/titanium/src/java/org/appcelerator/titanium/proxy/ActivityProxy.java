@@ -285,6 +285,12 @@ public class ActivityProxy extends KrollProxy implements TiActivityResultHandler
 		return tiActivity.getWindowProxy();
 	}
 
+	/** Returns the ActionBarProxy if JS has accessed it. Does not create one. */
+	public ActionBarProxy peekActionBar()
+	{
+		return actionBarProxy;
+	}
+
 	@Kroll.getProperty
 	public ActionBarProxy getActionBar()
 	{
@@ -293,28 +299,18 @@ public class ActivityProxy extends KrollProxy implements TiActivityResultHandler
 			TiWindowProxy window = getWindow();
 			if (window == null) {
 				actionBarProxy = new ActionBarProxy(activity);
-				isActionBarProxyBorrowed = false;
 			} else {
 				actionBarProxy = window.getActionBarProxy();
 				if (actionBarProxy == null) {
 					actionBarProxy = new ActionBarProxy(activity);
 					window.setActionBarProxy(actionBarProxy);
+				} else {
+					actionBarProxy.rebind(activity);
 				}
 				isActionBarProxyBorrowed = true;
 			}
 		}
 		return actionBarProxy;
-	}
-
-	public void restoreActionBar()
-	{
-		TiWindowProxy window = getWindow();
-		if (window == null || window.getActionBarProxy() == null) {
-			return;
-		}
-		actionBarProxy = window.getActionBarProxy();
-		isActionBarProxyBorrowed = true;
-		actionBarProxy.rebind((AppCompatActivity) getWrappedActivity());
 	}
 
 	@Kroll.method

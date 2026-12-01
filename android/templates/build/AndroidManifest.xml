@@ -26,7 +26,7 @@
 		android:icon="<%- appIcon %>"
 		android:label="<%- appLabel %>"
 		android:name="<%- classname %>Application"
-		android:enableOnBackInvokedCallback="true"
+		android:enableOnBackInvokedCallback="false"
 		android:usesCleartextTraffic="true"
 		android:theme="@style/Theme.Titanium.App">
 
@@ -39,7 +39,9 @@
 			android:alwaysRetainTaskState="true">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
+				<% if (!skipLauncher) { %>
 				<category android:name="android.intent.category.LAUNCHER" />
+				<% } %>
 			</intent-filter>
 		</activity>
 
