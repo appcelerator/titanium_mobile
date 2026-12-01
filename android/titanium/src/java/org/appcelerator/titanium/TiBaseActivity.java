@@ -1626,6 +1626,11 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		TiApplication.updateActivityTransitionState(true);
 		TiApplication tiApp = getTiApp();
 		tiApp.setCurrentActivity(this, null);
+
+		// Android resumes and pauses a hidden activity when it recreates it, such as on a night mode
+		// change. The activity on screen stays resumed. Put it back on top, so dialogs and new windows use it.
+		TiApplication.moveResumedToTopOfActivityStack();
+
 		TiUIHelper.showSoftKeyboard(getWindow().getDecorView(), false);
 
 		if (this.isFinishing()) {
