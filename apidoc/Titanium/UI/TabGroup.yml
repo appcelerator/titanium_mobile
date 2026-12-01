@@ -400,6 +400,19 @@ properties:
     default: null
     platforms: [iphone,ipad, macos]
 
+  - name: navBarHidden
+    summary: Hides the action bar (`true`) or shows the action bar (`false`).
+    description: |
+        Must be set at creation time. The action bar is hidden before the tab group's activity
+        draws its first frame, unlike calling `hide()` on
+        [ActionBar](Titanium.Android.ActionBar) from the tab group's `open` event, which can
+        cause the action bar to flash briefly.
+    type: Boolean
+    default: false
+    platforms: [android]
+    since: {android: "14.0.0"}
+    availability: creation
+
   - name: editButtonTitle
     summary: Title for the edit button on the **More** tab.
     type: String
@@ -503,6 +516,11 @@ properties:
     type: [Number]
     platforms: [android]
     since: {android: "12.7.0"}
+    description: |
+        Starting with Android 16 (target SDK 36), the status bar is always transparent as part of
+        edge-to-edge enforcement, and `statusBarColor` is ignored by the system. On Android 16+,
+        the status bar area will show the TabGroup's `backgroundColor` instead. Use `backgroundColor`
+        to control the color behind the status bar on Android 16+.
 
   - name: style
     summary: Property defining which style for the TabGroup to be used.
@@ -519,15 +537,12 @@ properties:
         the TabGroup with a list of Tabs in a controller at the bottom of the screen. The recommended usage of this
         style is for items count between three and five: (https://material.io/design/components/bottom-navigation.html#usage)
         In Android it is limited to supporting a maximum number of five tabs.
-        You can use paddingLeft, paddingRight, paddingBottom to create a floating bottom navigation. If you want to change the
-        radius or background color you'll need to create `/app/platform/android/res/drawable/titanium_rounded_corners.xml` and set it to
-        ```xml
-        <?xml version="1.0" encoding="UTF-8"?>
-        <shape xmlns:android="http://schemas.android.com/apk/res/android">
-            <solid android:color="#FFFFFF" />
-            <corners android:radius="7dp" />
-        </shape>
-        ```
+        You can use paddingLeft, paddingRight, paddingBottom to create a floating bottom navigation.
+
+        Since 14.0.0 the corner radius of a floating bottom navigation can be changed with <Titanium.UI.View.borderRadius>.
+        It must be set at creation, only accepts a single value and defaults to `17dp`. It has no effect unless one of the
+        padding properties above is set, and is clamped to half of the tab bar's height, so a larger value produces a
+        pill shape. Use <Titanium.UI.TabGroup.tabsBackgroundColor> to change its background color.
 
     availability: creation
     constants: Titanium.UI.Android.TABS_STYLE_*
@@ -600,7 +615,7 @@ properties:
   - name: flags
     summary: Additional flags to set on the TabGroup.
     description: |
-        Use <Titanium.UI.Android.STATUS_BAR_LIGHT> to set the status bar text color to light mode.
+        Use <Titanium.Android.STATUS_BAR_LIGHT> to set the status bar text color to light mode.
     platforms: [android]
     type: Number
     since: "12.7.0"
@@ -693,7 +708,7 @@ properties:
     summary: Programmatically shows / hides the bottom tab group of the tab group.
     description: |
         This method also updates iOS 18+ [Elevated Tab Bar on iPad](https://developer.apple.com/documentation/uikit/elevating-your-ipad-app-with-a-tab-bar-and-sidebar).
-        Notes: Animation effect is applied on iOS <= 17, but will be removed in SDK 13.0.0. 
+        Notes: Animation effect is applied on iOS <= 17, but will be removed in SDK 13.0.0.
     type: Boolean
     default: true
     platforms: [android, iphone, ipad, macos]
@@ -844,7 +859,7 @@ examples:
         ```
 ---
 name: disableTabOptions
-summary: Dictionary of options for the <Titanium.UI.TabGroup.disableTabOptions> method.
+summary: Dictionary of options for the <Titanium.UI.TabGroup.disableTabNavigation> method.
 platforms: [android, iphone, ipad, macos]
 since: {android: "12.1.0", iphone: "12.1.0", ipad: "12.1.0", macos: "12.1.0"}
 properties:

@@ -55,9 +55,12 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 
   UIView *_pullViewWrapper;
   CGFloat pullThreshold;
+  UIEdgeInsets rowSafeAreaInsets;
 
   BOOL pullActive;
+  BOOL snapping;
   CGPoint tapPoint;
+  UILongPressGestureRecognizer *_itemLongPressRecognizer;
   BOOL editing;
   BOOL pruneSections;
 
@@ -147,6 +150,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   RELEASE_TO_NIL(filteredIndices);
   RELEASE_TO_NIL(_measureProxies);
   RELEASE_TO_NIL(_searchedString);
+  RELEASE_TO_NIL(_itemLongPressRecognizer);
 #ifdef USE_TI_UIREFRESHCONTROL
   RELEASE_TO_NIL(_refreshControlProxy);
 #endif
@@ -245,6 +249,11 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     tapGestureRecognizer.delegate = self;
     [_tableView addGestureRecognizer:tapGestureRecognizer];
     [tapGestureRecognizer release];
+
+    // Fires the `itemlongpress` event. Only allowed to begin while a listener exists (see gestureRecognizerShouldBegin:).
+    _itemLongPressRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleItemLongPress:)];
+    _itemLongPressRecognizer.delegate = self;
+    [_tableView addGestureRecognizer:_itemLongPressRecognizer];
 
     [self configureHeaders];
     _defaultSeparatorInsets = [_tableView separatorInset];
@@ -465,6 +474,31 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
 
   return floorf(rowWidth);
+}
+
+// UIKit draws row content inside the left and right safe area (the notch in
+// landscape, a vertical bar), so rows are measured that much narrower.
+- (CGFloat)rowSafeAreaWidth:(UITableView *)tableView
+{
+  if (tableView == nil || !tableView.insetsContentViewsToSafeArea || tableView.style == UITableViewStyleInsetGrouped) {
+    return 0;
+  }
+  return tableView.safeAreaInsets.left + tableView.safeAreaInsets.right;
+}
+
+- (void)safeAreaInsetsDidChange
+{
+  [super safeAreaInsetsDidChange];
+  // Row heights depend on rowSafeAreaWidth:, so measure them again when the
+  // left or right safe area changes.
+  UIEdgeInsets insets = self.safeAreaInsets;
+  if (insets.left == rowSafeAreaInsets.left && insets.right == rowSafeAreaInsets.right) {
+    return;
+  }
+  rowSafeAreaInsets = insets;
+  if (_tableView != nil && _tableView.insetsContentViewsToSafeArea) {
+    [_tableView reloadData];
+  }
 }
 
 - (id)valueWithKey:(NSString *)key atIndexPath:(NSIndexPath *)indexPath
@@ -862,6 +896,11 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 - (void)setShowVerticalScrollIndicator_:(id)value
 {
   [self.tableView setShowsVerticalScrollIndicator:[TiUtils boolValue:value]];
+}
+
+- (void)setSnapping_:(id)value
+{
+  snapping = [TiUtils boolValue:value def:NO];
 }
 
 - (void)setAllowsSelection_:(id)value
@@ -1922,7 +1961,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
       if (theCell != nil) {
         if (item != nil) {
           theCell.dataItem = item;
-          CGFloat maxWidth = [self computeRowWidth:tableView];
+          CGFloat maxWidth = [self computeRowWidth:tableView] - [self rowSafeAreaWidth:tableView];
           if (maxWidth > 0) {
 
             CGFloat accessoryAdjustment = 0;
@@ -2117,8 +2156,38 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
 }
 
+// Mirrors Android's LinearSnapHelper by aligning the item nearest the centre of
+// the viewport with that centre once the scroll comes to rest.
+- (void)snapTargetContentOffset:(inout CGPoint *)targetContentOffset
+{
+  UITableView *table = [self tableView];
+  UIEdgeInsets inset = table.adjustedContentInset;
+  CGFloat viewportHeight = table.bounds.size.height - inset.top - inset.bottom;
+
+  if (viewportHeight <= 0 || table.contentSize.height <= 0) {
+    return;
+  }
+
+  CGFloat proposedCenter = targetContentOffset->y + inset.top + (viewportHeight / 2.0);
+  NSIndexPath *indexPath = [table indexPathForRowAtPoint:CGPointMake(CGRectGetMidX(table.bounds), proposedCenter)];
+
+  // No row under the resting centre, ie. a header or footer. Leave the offset alone.
+  if (indexPath == nil) {
+    return;
+  }
+
+  CGFloat snapped = CGRectGetMidY([table rectForRowAtIndexPath:indexPath]) - (viewportHeight / 2.0) - inset.top;
+  CGFloat maxOffset = MAX(-inset.top, table.contentSize.height - viewportHeight - inset.top);
+
+  targetContentOffset->y = MIN(MAX(snapped, -inset.top), maxOffset);
+}
+
 - (void)scrollViewWillEndDragging:(UIScrollView *)scrollView withVelocity:(CGPoint)velocity targetContentOffset:(inout CGPoint *)targetContentOffset
 {
+  if (snapping) {
+    [self snapTargetContentOffset:targetContentOffset];
+  }
+
   if ([[self proxy] _hasListeners:@"scrolling"]) {
     NSString *direction = @"unknown";
 
@@ -2314,7 +2383,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     if ([proxy isKindOfClass:[TiWindowProxy class]]) {
       searchControllerPresenter = [[proxy windowHoldingController] retain];
     } else {
-      searchControllerPresenter = [[[TiApp app] controller] retain];
+      searchControllerPresenter = [[[self.proxy owningInstance] controller] retain];
     }
   }
   searchControllerPresenter.definesPresentationContext = YES;
@@ -2404,7 +2473,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     if ([proxy isKindOfClass:[TiWindowProxy class]]) {
       controller = [proxy windowHoldingController];
     } else {
-      controller = [[TiApp app] controller];
+      controller = [[self.proxy owningInstance] controller];
     }
     if (!controller.navigationItem.searchController) {
       controller.navigationItem.searchController = searchController;
@@ -2427,7 +2496,11 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 
 - (void)fireClickForItemAtIndexPath:(NSIndexPath *)indexPath tableView:(UITableView *)tableView accessoryButtonTapped:(BOOL)accessoryButtonTapped
 {
-  NSString *eventName = @"itemclick";
+  [self fireItemEvent:@"itemclick" forItemAtIndexPath:indexPath tableView:tableView point:tapPoint accessoryButtonTapped:accessoryButtonTapped];
+}
+
+- (void)fireItemEvent:(NSString *)eventName forItemAtIndexPath:(NSIndexPath *)indexPath tableView:(UITableView *)tableView point:(CGPoint)point accessoryButtonTapped:(BOOL)accessoryButtonTapped
+{
   if (![self.proxy _hasListeners:eventName]) {
     return;
   }
@@ -2452,7 +2525,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
   TiUIListItem *cell = (TiUIListItem *)[tableView cellForRowAtIndexPath:indexPath];
 
-  CGPoint convertedPoint = [tableView convertPoint:tapPoint toView:cell.contentView];
+  CGPoint convertedPoint = [tableView convertPoint:point toView:cell.contentView];
   // if searchController is active, tableView.contentOffset.y = -44
   // else tableView.contentOffset.y = 0
   if ([searchController isActive]) {
@@ -2584,13 +2657,37 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
 {
+  if (gestureRecognizer == _itemLongPressRecognizer) {
+    // Only recognize (and cancel the row touch) when somebody listens for `itemlongpress`.
+    return [self.proxy _hasListeners:@"itemlongpress"];
+  }
   tapPoint = [gestureRecognizer locationInView:gestureRecognizer.view];
   return NO;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer
+{
+  // Do not block `longpress` listeners of template child views or the table's own drag/reorder gestures.
+  return gestureRecognizer == _itemLongPressRecognizer;
 }
 
 - (void)handleTap:(UITapGestureRecognizer *)tapGestureRecognizer
 {
   // Never called
+}
+
+- (void)handleItemLongPress:(UILongPressGestureRecognizer *)recognizer
+{
+  if (recognizer.state != UIGestureRecognizerStateBegan) {
+    return;
+  }
+  UITableView *tableView = (UITableView *)recognizer.view;
+  CGPoint point = [recognizer locationInView:tableView];
+  NSIndexPath *indexPath = [tableView indexPathForRowAtPoint:point];
+  if (indexPath == nil) {
+    return;
+  }
+  [self fireItemEvent:@"itemlongpress" forItemAtIndexPath:indexPath tableView:tableView point:point accessoryButtonTapped:NO];
 }
 
 #pragma mark - DimmingView Manage
@@ -2635,7 +2732,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 {
   NSDictionary *userInfo = [notification userInfo];
   CGRect keyboardEndFrame = [[userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
-  CGRect convertedFrame = [[[TiApp app] topMostView] convertRect:keyboardEndFrame fromView:nil];
+  CGRect convertedFrame = [self.window convertRect:keyboardEndFrame fromCoordinateSpace:self.window.screen.coordinateSpace];
   CGFloat height = convertedFrame.origin.y;
 
   [self keyboardDidShowAtHeight:height];
@@ -2645,7 +2742,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 {
   NSDictionary *userInfo = [notification userInfo];
   CGRect keyboardEndFrame = [[userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
-  CGRect convertedFrame = [[[TiApp app] topMostView] convertRect:keyboardEndFrame fromView:nil];
+  CGRect convertedFrame = [self.window convertRect:keyboardEndFrame fromCoordinateSpace:self.window.screen.coordinateSpace];
   CGFloat height = convertedFrame.origin.y;
 
   [self keyboardDidShowAtHeight:height];
@@ -2722,9 +2819,13 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
   if ([view isKindOfClass:[TiUIView class]]) {
     TiViewProxy *viewProxy = (TiViewProxy *)[(TiUIView *)view proxy];
-    id bindId = [viewProxy valueForKey:@"bindId"];
-    if (bindId != nil) {
-      return viewProxy;
+    // Views with `touchEnabled: false` do not receive touches, so the tap is
+    // attributed to their parent instead. Matches Android's itemclick behavior.
+    if ([TiUtils boolValue:[viewProxy valueForKey:@"touchEnabled"] def:YES]) {
+      id bindId = [viewProxy valueForKey:@"bindId"];
+      if (bindId != nil) {
+        return viewProxy;
+      }
     }
   }
   return nil;

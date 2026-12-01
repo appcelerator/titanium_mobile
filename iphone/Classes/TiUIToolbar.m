@@ -36,7 +36,7 @@
 {
   if (toolBar == nil) {
     toolBar = [[UIToolbar alloc] initWithFrame:[self bounds]];
-    [toolBar setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleBottomMargin];
+    [toolBar setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin];
     [self addSubview:toolBar];
     id extendVal = [[self proxy] valueForUndefinedKey:@"extendBackground"];
     extendsBackground = [TiUtils boolValue:extendVal def:NO];
@@ -84,7 +84,17 @@
   CGRect toolBounds;
   toolBounds.size = [[self toolBar] sizeThatFits:ourBounds.size];
   toolBounds.origin.x = 0.0;
-  toolBounds.origin.y = hideTopBorder ? -1.0 : 0.0;
+
+  TiDimension heightDim = ((TiViewProxy *)[self proxy]).layoutProperties->height;
+  if (!TiDimensionIsUndefined(heightDim) && !TiDimensionIsAuto(heightDim) && !TiDimensionIsAutoFill(heightDim) && !TiDimensionIsAutoSize(heightDim)) {
+    toolBounds.origin.y = (ourBounds.size.height - toolBounds.size.height) / 2.0;
+    if (hideTopBorder) {
+      toolBounds.origin.y -= 1.0;
+    }
+  } else {
+    toolBounds.origin.y = hideTopBorder ? -1.0 : 0.0;
+  }
+
   [toolBar setFrame:toolBounds];
 }
 #endif
@@ -109,6 +119,20 @@
       [result addObject:[thisProxy barButtonItem]];
       [thisProxy windowDidOpen];
     }
+
+#if IS_SDK_IOS_26
+    BOOL toolbarSeparated = [TiUtils boolValue:[[self proxy] valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+    for (NSUInteger i = 0; i < result.count; i++) {
+      UIBarButtonItem *item = result[i];
+      TiViewProxy *proxy = value[i];
+      BOOL itemSeparated = [TiUtils boolValue:[proxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+      if (toolbarSeparated || itemSeparated) {
+        if (@available(iOS 26.0, *)) {
+          item.hidesSharedBackground = YES;
+        }
+      }
+    }
+#endif
     [[self toolBar] setItems:result];
   } else {
     UIToolbar *toolbar = [self toolBar];
@@ -168,6 +192,11 @@
 
 - (CGFloat)verifyHeight:(CGFloat)suggestedHeight
 {
+  TiDimension heightDim = ((TiViewProxy *)[self proxy]).layoutProperties->height;
+  if (!TiDimensionIsUndefined(heightDim) && !TiDimensionIsAuto(heightDim) && !TiDimensionIsAutoFill(heightDim) && !TiDimensionIsAutoSize(heightDim)) {
+    return suggestedHeight;
+  }
+
   CGFloat result = [[self toolBar] sizeThatFits:CGSizeZero].height;
   if (hideTopBorder) {
     result -= 1.0;

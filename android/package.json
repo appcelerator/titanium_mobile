@@ -10,7 +10,7 @@
 		"android"
 	],
 	"version": "__VERSION__",
-	"author": "TiDev, Inc. <npm@tidev.io>",
+	"author": "TiDev, Inc. <npm@titaniumsdk.com>",
 	"architectures": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"],
 	"v8": {
 		"version": "8.8.278.17",
@@ -18,9 +18,9 @@
 		"integrity": "sha512-A0tV+fYtkpKfIF5roRTCFPtdULMFygmfWlEuuHOBjC3q4rz/mKnAsJTYBlqayC/4oYEWehj867Oh1o6vy26XHQ=="
 	},
 	"minSDKVersion": "24",
-	"compileSDKVersion": "35",
+	"compileSDKVersion": "36",
 	"vendorDependencies": {
-		"android sdk": ">=23.x <=35.x",
+		"android sdk": ">=23.x <=36.x",
 		"android build tools": ">=30.0.2 <=35.x",
 		"android platform tools": "33.x",
 		"android tools": "<=35.x",

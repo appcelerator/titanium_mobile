@@ -57,11 +57,11 @@ methods:
 
   - name: getColorResource
     summary: |
-        Returns a <Ti.Color> instance for a color defined by the system or user resources (colors.xml)
+        Returns a <Titanium.UI.Color> instance for a color defined by the system or user resources (colors.xml)
     description: |
         This method allows converting a known color resource id or short name to an actual color instance.
 
-        The resource id values can be accessed via <Titanium.Android.R.color> and <Titanium.App.Android.R.color> properties.
+        The resource id values can be accessed via <Titanium.Android.R.color> and `Titanium.App.Android.R.color` properties.
 
         See the official Android Developer documentation for
         the [R.color](https://developer.android.com/reference/android/R.color) constants.
@@ -673,12 +673,6 @@ properties:
         request.
     type: Number
     permission: read-only
-
-  - name: STATUS_BAR_LIGHT
-    summary: Sets the color of the status bar to light mode. Needs Android API level 23.
-    type: Number
-    permission: read-only
-    since: "12.7.0"
 
   - name: SWITCH_STYLE_CHECKBOX
     summary: Display a checkbox.

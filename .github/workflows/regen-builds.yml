@@ -16,8 +16,12 @@ jobs:
     steps:
     - name: Repository Dispatch
       if: github.event.workflow_run.conclusion == 'success'
-      uses: peter-evans/repository-dispatch@v3
+      uses: peter-evans/repository-dispatch@v4
       with:
         event-type: regen-builds
-        repository: tidev/downloads-www
+        # Not the repository's old name, tidev/titanium-www. GitHub answers a
+        # POST to a renamed repository with a redirect, which the dispatch
+        # cannot follow: it fails with "Request body length does not match
+        # content-length header".
+        repository: tidev/titaniumsdk.com
         token: ${{ secrets.REGEN_BUILDS_DOCS_GITHUB_TOKEN }}
