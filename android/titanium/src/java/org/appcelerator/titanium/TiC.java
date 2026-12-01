@@ -764,6 +764,7 @@ public class TiC
 	public static final String PROPERTY_STREET = "street";
 	public static final String PROPERTY_STREET1 = "street1";
 	public static final String PROPERTY_STYLE = "style";
+	public static final String PROPERTY_STYLE_OPTIONS = "styleOptions";
 	public static final String PROPERTY_SUBMIT_ENABLED = "submitEnabled";
 	public static final String PROPERTY_SUBTITLE = "subtitle";
 	public static final String PROPERTY_SUBTITLE_TEXT_COLOR = "subtitleTextColor";

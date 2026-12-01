@@ -4,7 +4,7 @@ summary: |
     A set of constants for the styles used on the `style` property of <Titanium.UI.ProgressBar>.
 extends: Titanium.Proxy
 platforms: [android]
-since: "14.0.0"
+since: "14.1.0"
 createable: false
 properties:
   - name: DEFAULT

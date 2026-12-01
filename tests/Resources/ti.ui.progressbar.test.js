@@ -14,8 +14,20 @@ const should = require('./utilities/assertions');
 
 describe('Titanium.UI.ProgressBar', () => {
 	let bar;
-	afterEach(() => {
+	let win;
+	afterEach(done => {
 		bar = null;
+		if (win && !win.closed) {
+			win.addEventListener('close', function listener () {
+				win.removeEventListener('close', listener);
+				win = null;
+				done();
+			});
+			win.close();
+		} else {
+			win = null;
+			done();
+		}
 	});
 
 	describe('properties', () => {
@@ -197,6 +209,58 @@ describe('Titanium.UI.ProgressBar', () => {
 			});
 		});
 
+		describe.android('.style', () => {
+			beforeEach(() => {
+				bar = Ti.UI.createProgressBar({ style: Ti.UI.Android.ProgressBarStyle.WAVY });
+			});
+
+			it('is a Number', () => {
+				should(bar).have.a.property('style').which.is.a.Number();
+			});
+
+			it('equals value passed to factory method', () => {
+				should(bar.style).eql(Ti.UI.Android.ProgressBarStyle.WAVY);
+			});
+
+			it('can be assigned a constant value', () => {
+				bar.style = Ti.UI.Android.ProgressBarStyle.DEFAULT;
+				should(bar.style).eql(Ti.UI.Android.ProgressBarStyle.DEFAULT);
+			});
+
+			it('has no accessors', () => {
+				should(bar).not.have.accessors('style');
+			});
+		});
+
+		describe.android('.styleOptions', () => {
+			beforeEach(() => {
+				bar = Ti.UI.createProgressBar({
+					style: Ti.UI.Android.ProgressBarStyle.WAVY,
+					styleOptions: { amplitude: '4dp', wavelength: '24dp', speed: '8dp' }
+				});
+			});
+
+			it('is an Object', () => {
+				should(bar).have.a.property('styleOptions').which.is.an.Object();
+			});
+
+			it('equals value passed to factory method', () => {
+				should(bar.styleOptions.amplitude).eql('4dp');
+				should(bar.styleOptions.wavelength).eql('24dp');
+				should(bar.styleOptions.speed).eql('8dp');
+			});
+
+			it('can be assigned an Object with a subset of the keys', () => {
+				bar.styleOptions = { amplitude: 6 };
+				should(bar.styleOptions.amplitude).eql(6);
+				should(bar.styleOptions.wavelength).be.undefined();
+			});
+
+			it('has no accessors', () => {
+				should(bar).not.have.accessors('styleOptions');
+			});
+		});
+
 		describe('.tintColor', () => {
 			beforeEach(() => {
 				bar = Ti.UI.createProgressBar({ tintColor: 'red' });
@@ -263,6 +327,45 @@ describe('Titanium.UI.ProgressBar', () => {
 
 			it('has no accessors', () => {
 				should(bar).not.have.accessors('value');
+			});
+		});
+	});
+
+	describe.android('wavy style', () => {
+		function openWindowWith(progressBar, finish, onOpen) {
+			win = Ti.UI.createWindow();
+			win.add(progressBar);
+			win.addEventListener('open', function openListener () {
+				win.removeEventListener('open', openListener);
+				try {
+					onOpen();
+				} catch (err) {
+					return finish(err);
+				}
+				finish();
+			});
+			progressBar.show();
+			win.open();
+		}
+
+		it('changes style and styleOptions after the window opens', finish => {
+			bar = Ti.UI.createProgressBar({ min: 0, max: 10, value: 5 });
+			openWindowWith(bar, finish, () => {
+				bar.style = Ti.UI.Android.ProgressBarStyle.WAVY;
+				bar.styleOptions = { amplitude: '4dp', wavelength: '24dp', speed: '8dp' };
+				bar.styleOptions = { amplitude: 6 };
+				bar.styleOptions = null;
+				bar.animated = false;
+				bar.style = Ti.UI.Android.ProgressBarStyle.DEFAULT;
+				should(bar.style).eql(Ti.UI.Android.ProgressBarStyle.DEFAULT);
+			});
+		});
+
+		it('changes animated without a style', finish => {
+			bar = Ti.UI.createProgressBar({ min: 0, max: 10, value: 5 });
+			openWindowWith(bar, finish, () => {
+				bar.animated = false;
+				should(bar.animated).be.false();
 			});
 		});
 	});
