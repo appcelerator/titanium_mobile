@@ -1326,6 +1326,10 @@ properties:
             </TableView>
         </Alloy>
         ```
+
+        On iOS, the view is kept between the left and right safe area (the notch in landscape).
+        A solid, opaque `backgroundColor` of the view still fills the full width of the table;
+        a `backgroundGradient`, a `backgroundImage` or a translucent color ends at the safe area.
     type: Titanium.UI.View
 
   - name: headerDividersEnabled
@@ -1356,6 +1360,10 @@ properties:
             </TableView>
         </Alloy>
         ```
+
+        On iOS, the view is kept between the left and right safe area (the notch in landscape).
+        A solid, opaque `backgroundColor` of the view still fills the full width of the table;
+        a `backgroundGradient`, a `backgroundImage` or a translucent color ends at the safe area.
     type: Titanium.UI.View
 
   - name: index
