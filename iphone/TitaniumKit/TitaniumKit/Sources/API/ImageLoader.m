@@ -29,6 +29,12 @@ static inline void ImageLoaderQueuePerform(dispatch_queue_t queue, dispatch_bloc
   }
 }
 
+// Runs the block right away when already on the main thread, otherwise asynchronously on it.
+static inline void ImageLoaderPerformOnMainThread(dispatch_block_t block)
+{
+  TiThreadPerformOnMainThread(block, [NSThread isMainThread]);
+}
+
 @interface ImageCacheEntry : NSObject {
   UIImage *fullImage;
   UIImage *stretchableImage;
@@ -589,10 +595,40 @@ DEFINE_EXCEPTIONS
   }
 }
 
+// Delegates are always called on the main thread, where loads are also started and cancelled.
+// This way a delegate never handles a request while -[ImageLoaderRequest cancel] runs on it.
+
+- (void)notifyRequestCancelled:(ImageLoaderRequest *)request
+{
+  ImageLoaderPerformOnMainThread(^{
+    if ([[request delegate] respondsToSelector:@selector(imageLoadCancelled:)]) {
+      [[request delegate] performSelector:@selector(imageLoadCancelled:) withObject:request];
+    }
+  });
+}
+
 - (void)notifyRequest:(ImageLoaderRequest *)request imageCompleted:(UIImage *)image
 {
-  [[request delegate] imageLoadSuccess:request image:image];
-  [request setRequest:nil];
+  ImageLoaderPerformOnMainThread(^{
+    if ([request cancelled]) {
+      [self notifyRequestCancelled:request];
+    } else {
+      [[request delegate] imageLoadSuccess:request image:image];
+    }
+    [request setRequest:nil];
+  });
+}
+
+- (void)notifyRequest:(ImageLoaderRequest *)request failedWithError:(NSError *)error
+{
+  ImageLoaderPerformOnMainThread(^{
+    if ([request cancelled]) {
+      [self notifyRequestCancelled:request];
+    } else {
+      [[request delegate] imageLoadFailed:request error:error];
+    }
+    [request setRequest:nil];
+  });
 }
 
 - (void)doImageLoader:(ImageLoaderRequest *)request
@@ -681,9 +717,7 @@ DEFINE_EXCEPTIONS
     if (timeout != nil) {
       for (ImageLoaderRequest *request in timeout) {
         if ([request cancelled]) {
-          if ([[request delegate] respondsToSelector:@selector(imageLoadCancelled:)]) {
-            [[request delegate] performSelector:@selector(imageLoadCancelled:) withObject:request];
-          }
+          [self notifyRequestCancelled:request];
         } else {
           [self doImageLoader:request];
         }
@@ -695,104 +729,122 @@ DEFINE_EXCEPTIONS
 
 #pragma mark Delegates
 
-- (void)request:(APSHTTPRequest *)request onLoad:(APSHTTPResponse *)response
+// APSHTTPRequest calls these on NSURLSession's background queue, and also synchronously on the main
+// thread while a load is being cancelled (-[ImageLoaderRequest cancel] -> -[APSHTTPRequest abort]).
+// The ImageLoaderRequest is taken out of the HTTP request's userInfo under a lock, so only one
+// callback handles it and it stays retained while in use. Delegates are then called on the main thread.
+
+// Returns the retained (+1) ImageLoaderRequest, or nil if another callback already handled it.
+- (ImageLoaderRequest *)newLoaderRequestFromHTTPRequest:(APSHTTPRequest *)request
 {
-  // hold while we're working with it (release below)
-  [request retain];
+  @synchronized(request) {
+    ImageLoaderRequest *req = [[[request userInfo] objectForKey:@"request"] retain];
+    [request setUserInfo:nil];
+    return req;
+  }
+}
 
-  [[TiApp app] stopNetwork];
-  ImageLoaderRequest *req = [[[request userInfo] objectForKey:@"request"] retain];
-  if (![req cancelled]) {
-    NSData *data = [response responseData];
-    if (data == nil || [data length] == 0) {
-      NSMutableDictionary *errorDetail = [NSMutableDictionary dictionary];
-      [errorDetail setValue:@"Response returned nil" forKey:NSLocalizedDescriptionKey];
-      NSError *error = [NSError errorWithDomain:@"com.appcelerator.titanium.imageloader" code:1 userInfo:errorDetail];
-      [[req delegate] imageLoadFailed:req error:error];
-      [request setUserInfo:nil];
-      [request release];
-      [req release];
-      return;
-    }
+- (NSError *)errorWithMessage:(NSString *)message
+{
+  return [NSError errorWithDomain:@"com.appcelerator.titanium.imageloader"
+                             code:1
+                         userInfo:@{ NSLocalizedDescriptionKey : message }];
+}
 
-    // we want to be able to cache remote images so we need to
-    // honor cache control parameters - however, we're only caching
-    // for this session and not on disk so we ignore (potentially at a determinent?)
-    // the actual max-age setting for now.
-    BOOL cacheable = YES;
-    NSString *cacheControl = [[response headers] objectForKey:@"Cache-Control"];
-    if (cacheControl != nil) {
-      // check to see if we're cacheable or not
-      NSRange range = [cacheControl rangeOfString:@"max-age=0"];
+// Turns a finished response into an image and caches it when allowed. Runs on the background queue.
+- (UIImage *)imageFromResponse:(APSHTTPResponse *)response forRequest:(ImageLoaderRequest *)req error:(NSError **)error
+{
+  NSData *data = [response responseData];
+  if (data == nil || [data length] == 0) {
+    *error = [self errorWithMessage:@"Response returned nil"];
+    return nil;
+  }
+
+  // we want to be able to cache remote images so we need to
+  // honor cache control parameters - however, we're only caching
+  // for this session and not on disk so we ignore (potentially at a determinent?)
+  // the actual max-age setting for now.
+  BOOL cacheable = YES;
+  NSString *cacheControl = [[response headers] objectForKey:@"Cache-Control"];
+  if (cacheControl != nil) {
+    // check to see if we're cacheable or not
+    NSRange range = [cacheControl rangeOfString:@"max-age=0"];
+    if (range.location != NSNotFound) {
+      cacheable = NO;
+    } else {
+      range = [cacheControl rangeOfString:@"no-cache"];
       if (range.location != NSNotFound) {
         cacheable = NO;
-      } else {
-        range = [cacheControl rangeOfString:@"no-cache"];
-        if (range.location != NSNotFound) {
-          cacheable = NO;
-        }
       }
     }
+  }
 
-    // Previously, we were creating the image here, then caching the image, then setting the data.
-    // This created TWO images in memory from the same binary data, which the system might not be
-    // smart enough to avoid dual allocations of (and for big remote images: Obviously a problem).
-    // So now, we cache (if we can) and then pull the created image, or just create the image if
-    // we need to, and then dump the entry from the cache if there was a problem.
+  // Previously, we were creating the image here, then caching the image, then setting the data.
+  // This created TWO images in memory from the same binary data, which the system might not be
+  // smart enough to avoid dual allocations of (and for big remote images: Obviously a problem).
+  // So now, we cache (if we can) and then pull the created image, or just create the image if
+  // we need to, and then dump the entry from the cache if there was a problem.
 
-    UIImage *image = nil;
+  UIImage *image = nil;
 
+  if (cacheable) {
+    BOOL hires = [TiUtils boolValue:[[req userInfo] valueForKey:@"hires"] def:NO];
+
+    [self cache:data forURL:[req url] size:CGSizeZero hires:hires];
+    ImageCacheEntry *entry = [self entryForKey:[req url]];
+
+    image = [entry fullImage];
+  } else {
+    image = [UIImage imageWithData:data];
+  }
+
+  if (image == nil) {
     if (cacheable) {
-      BOOL hires = [TiUtils boolValue:[[req userInfo] valueForKey:@"hires"] def:NO];
+      [self purge:[req url]];
+    }
+    *error = [self errorWithMessage:@"Returned invalid image data"];
+  }
+  return image;
+}
 
-      [self cache:data forURL:[req url] size:CGSizeZero hires:hires];
-      ImageCacheEntry *entry = [self entryForKey:[req url]];
+- (void)request:(APSHTTPRequest *)request onLoad:(APSHTTPResponse *)response
+{
+  [[TiApp app] stopNetwork];
 
-      image = [entry fullImage];
+  ImageLoaderRequest *req = [self newLoaderRequestFromHTTPRequest:request];
+  if (req == nil) {
+    return; // already handled while the load was being cancelled
+  }
+
+  if ([req cancelled]) {
+    [self notifyRequestCancelled:req];
+  } else {
+    NSError *error = nil;
+    UIImage *image = [self imageFromResponse:response forRequest:req error:&error];
+    if (image != nil) {
+      [self notifyRequest:req imageCompleted:image];
     } else {
-      image = [UIImage imageWithData:data];
-    }
-
-    if (image == nil) {
-      if (cacheable) {
-        [self purge:[req url]];
-      }
-
-      NSMutableDictionary *errorDetail = [NSMutableDictionary dictionary];
-      [errorDetail setValue:@"Returned invalid image data" forKey:NSLocalizedDescriptionKey];
-      NSError *error = [NSError errorWithDomain:@"com.appcelerator.titanium.imageloader" code:1 userInfo:errorDetail];
-      [[req delegate] imageLoadFailed:req error:error];
-      [request setUserInfo:nil];
-      [request release];
-      [req release];
-      return;
-    }
-    [self notifyRequest:req imageCompleted:image];
-  }
-
-  else {
-    if ([[req delegate] respondsToSelector:@selector(imageLoadCancelled:)]) {
-      [[req delegate] performSelector:@selector(imageLoadCancelled:) withObject:req];
+      [self notifyRequest:req failedWithError:error];
     }
   }
-  [request setUserInfo:nil];
-  [request release];
   [req release];
 }
 
 - (void)request:(APSHTTPRequest *)request onError:(APSHTTPResponse *)response
 {
   [[TiApp app] stopNetwork];
-  ImageLoaderRequest *req = [[request userInfo] objectForKey:@"request"];
+
+  ImageLoaderRequest *req = [self newLoaderRequestFromHTTPRequest:request];
+  if (req == nil) {
+    return; // already handled, e.g. NSURLSession also reports an error after a cancel
+  }
 
   if ([request cancelled]) {
-    if ([[req delegate] respondsToSelector:@selector(imageLoadCancelled:)]) {
-      [[req delegate] performSelector:@selector(imageLoadCancelled:) withObject:req];
-    }
+    [self notifyRequestCancelled:req];
   } else {
-    [[req delegate] imageLoadFailed:req error:[response error]];
+    [self notifyRequest:req failedWithError:[response error]];
   }
-  [request setUserInfo:nil];
+  [req release];
 }
 
 - (void)cache:(NSCache *)cache willEvictObject:(id)obj
