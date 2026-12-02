@@ -135,6 +135,8 @@ methods:
         in [BasicCookieStore](https://developer.android.com/reference/org/apache/http/impl/cookie/BasicClientCookie.html)
         because based on `RFC6265`, an existing cookie can be evicted and replaced only when it has the same cookie-name,
         domain-value and path-value with the new cookie.
+        On iOS, the cookie is added to the `HTTPClient` cookie store and to the <Titanium.UI.WebView> cookie storage, so
+        the cookie is sent by both of them. Any existing cookie with the same name, domain and path is replaced.
     parameters:
       - name: cookie
         summary: The cookie to add
@@ -230,6 +232,8 @@ methods:
     description: |
         The domain matching and path matching follow `RFC6265`. If name is null, return all the cookies with the domain and
         path matched.
+        On iOS, the cookies of <Titanium.UI.WebView> are returned as well. Cookies that are stored more than once with
+        the same name, domain and path are returned only once.
     parameters:
       - name: domain
         summary: The domain of the cookie to get. It is case-insensitive.
@@ -250,6 +254,8 @@ methods:
         Gets all the cookies with the domain matched with the given values from the HTTP client cookie store.
     description: |
         The domain matching follows `RFC6265`.
+        On iOS, the cookies of <Titanium.UI.WebView> are returned as well. Cookies that are stored more than once with
+        the same name, domain and path are returned only once.
     parameters:
       - name: domain
         summary: The domain of the cookie to get. It is case-insensitive.
@@ -284,6 +290,9 @@ methods:
   - name: removeAllHTTPCookies
     summary: |
         Removes all the cookies from the HTTP client cookie store.
+    description: |
+        On iOS, the cookies of <Titanium.UI.WebView> are removed as well, so they are no longer sent by the web view or
+        by the `HTTPClient`.
     platforms: [android, iphone, ipad, macos]
     since: {android: "3.2.0", iphone: "3.3.0", ipad: "3.3.0"}
 
@@ -298,6 +307,8 @@ methods:
   - name: removeHTTPCookie
     summary: |
         Removes the cookie with the domain, path and name exactly the same as the given values from the HTTP client cookie store.
+    description: |
+        On iOS, the cookie is removed from the <Titanium.UI.WebView> cookie storage as well.
     parameters:
       - name: domain
         summary: The domain of the cookie to remove. It is case-insensitive.
@@ -316,6 +327,7 @@ methods:
         Removes the cookies with the domain matched with the given values from the HTTP client cookie store.
     description: |
         The domain matching follows `RFC6265`.
+        On iOS, the cookies are removed from the <Titanium.UI.WebView> cookie storage as well.
     parameters:
       - name: domain
         summary: The domain of the cookie to remove. It is case-insensitive.
@@ -520,6 +532,9 @@ properties:
 
   - name: allHTTPCookies
     summary: A list of all cookies in the cookie storage.
+    description: |
+        On iOS, the cookies of <Titanium.UI.WebView> are included as well. Cookies that are stored more than once with
+        the same name, domain and path are returned only once.
     type: Array<Titanium.Network.Cookie>
     permission: read-only
     platforms: [iphone, ipad, macos]

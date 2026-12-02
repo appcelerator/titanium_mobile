@@ -28,6 +28,18 @@
   RELEASE_TO_NIL(_cookieDict);
   [super dealloc];
 }
++ (NSArray *)proxiesForCookies:(NSArray<NSHTTPCookie *> *)cookies pageContext:(id<TiEvaluator>)context
+{
+  NSMutableArray *proxies = [NSMutableArray arrayWithCapacity:[cookies count]];
+
+  for (NSHTTPCookie *cookie in cookies) {
+    TiNetworkCookieProxy *proxy = [[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:context];
+    [proxies addObject:proxy];
+    RELEASE_TO_NIL(proxy);
+  }
+
+  return proxies;
+}
 - (id)initWithCookie:(NSHTTPCookie *)cookie andPageContext:(id<TiEvaluator>)context
 {
   if (self = [super _initWithPageContext:context]) {
