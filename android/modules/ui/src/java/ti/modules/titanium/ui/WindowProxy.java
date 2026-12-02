@@ -274,6 +274,14 @@ public class WindowProxy extends TiWindowProxy implements TiActivityWindow
 	@Override
 	protected void handleClose(@NonNull KrollDict options)
 	{
+		// If the OS destroyed this window's activity while the window was kept open for a re-host,
+		// then there is no activity left to finish. Complete the close from here.
+		if (isPendingRehost()) {
+			TiActivityWindows.removeWindow(this);
+			cancelPendingRehost();
+			return;
+		}
+
 		// Fetch this window's "exitOnClose" property setting.
 		boolean exitOnClose = (TiActivityWindows.getWindowCount() <= 1);
 		exitOnClose = TiConvert.toBoolean(getProperty(TiC.PROPERTY_EXIT_ON_CLOSE), exitOnClose);
@@ -310,6 +318,13 @@ public class WindowProxy extends TiWindowProxy implements TiActivityWindow
 			int exitAnimation = TiConvert.toInt(options.get(TiC.PROPERTY_ACTIVITY_EXIT_ANIMATION), 0);
 			activity.overridePendingTransition(enterAnimation, exitAnimation);
 		}
+	}
+
+	@Override
+	protected void onDetachedFromActivity()
+	{
+		// Clear the destroyed activity so it cannot be used before this window is re-hosted.
+		windowActivity = null;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -491,12 +506,18 @@ public class WindowProxy extends TiWindowProxy implements TiActivityWindow
 	@Override
 	public void onWindowActivityCreated()
 	{
+		// If this activity is re-hosting a window that was never closed from JavaScript's point of
+		// view, then do not fire a 2nd "open" event. The window never appeared to be closed.
+		boolean isRehosting = consumePendingRehost();
+
 		// Fire the open event after setContentView() because getActionBar() need to be called
 		// after setContentView(). (TIMOB-14914)
 		opened = true;
 		opening = false;
 		restoreActivityState();
-		fireEvent(TiC.EVENT_OPEN, null);
+		if (!isRehosting) {
+			fireEvent(TiC.EVENT_OPEN, null);
+		}
 		handlePostOpen();
 
 		super.onWindowActivityCreated();
