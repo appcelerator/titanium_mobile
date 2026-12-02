@@ -382,11 +382,11 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
 
   for (NSHTTPCookie *cookie in cookies) {
     [store deleteCookie:cookie
-      completionHandler:^{
-        if (--pending == 0) {
-          complete();
-        }
-      }];
+        completionHandler:^{
+          if (--pending == 0) {
+            complete();
+          }
+        }];
   }
 #else
   complete();
@@ -411,11 +411,11 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
 
   for (NSHTTPCookie *cookie in cookies) {
     [store setCookie:cookie
-    completionHandler:^{
-      if (--pending == 0) {
-        complete();
-      }
-    }];
+        completionHandler:^{
+          if (--pending == 0) {
+            complete();
+          }
+        }];
   }
 #else
   complete();

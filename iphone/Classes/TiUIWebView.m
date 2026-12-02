@@ -7,10 +7,10 @@
 #ifdef USE_TI_UIWEBVIEW
 
 #import "TiUIWebView.h"
+#import "TiCookieStorage.h"
 #import "TiUIWebViewProxy.h"
 #import "TiUIiOSWebViewConfigurationProxy.h"
 #import "TiUIiOSWebViewDecisionHandlerProxy.h"
-#import "TiCookieStorage.h"
 #import "TiWebView.h"
 
 #import <TitaniumKit/Mimetypes.h>
