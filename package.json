@@ -2,7 +2,7 @@
   "name": "titanium-mobile",
   "description": "Titanium SDK",
   "type": "module",
-  "version": "14.0.1",
+  "version": "14.0.2",
   "moduleApiVersion": {
     "iphone": "2",
     "android": "4"
