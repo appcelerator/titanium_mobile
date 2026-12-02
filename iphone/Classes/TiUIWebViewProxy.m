@@ -702,6 +702,9 @@ static NSArray *webViewKeySequence;
   NSString *domain = [TiUtils stringValue:[args objectAtIndex:0]];
   NSString *path = [args count] > 1 ? [TiUtils stringValue:[args objectAtIndex:1]] : nil;
   NSString *name = [args count] > 2 ? [TiUtils stringValue:[args objectAtIndex:2]] : nil;
+  if (path == nil || [path length] == 0) {
+    path = @"/";
+  }
 
   return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage cookiesForDomain:domain path:path name:name]
                                      pageContext:[self evaluationContext]];
@@ -719,10 +722,11 @@ static NSArray *webViewKeySequence;
   NSString *domain = [TiUtils stringValue:[args objectAtIndex:0]];
   NSString *path = [args count] > 1 ? [TiUtils stringValue:[args objectAtIndex:1]] : nil;
   NSString *name = [args count] > 2 ? [TiUtils stringValue:[args objectAtIndex:2]] : nil;
-
-  for (NSHTTPCookie *cookie in [TiCookieStorage cookiesForDomain:domain path:path name:name]) {
-    [TiCookieStorage removeCookie:cookie];
+  if (path == nil || [path length] == 0) {
+    path = @"/";
   }
+
+  [TiCookieStorage removeCookieForDomain:domain path:path name:name];
 }
 
 - (void)removeHTTPCookiesForDomain:(id)args

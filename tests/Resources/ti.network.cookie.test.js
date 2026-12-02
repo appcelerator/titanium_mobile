@@ -44,10 +44,10 @@ describe('Titanium.Network cookie storage', function () {
 		return Ti.Network.getHTTPCookiesForDomain(domain) || [];
 	}
 
-	function addCookie(name, value, domain) {
+	function addCookie(name, value, domain, cookiePath) {
 		Ti.Network.addHTTPCookie(Ti.Network.createCookie({
 			domain: domain || domainA,
-			path: path,
+			path: cookiePath || path,
 			name: name,
 			value: value,
 			expiryDate: new Date(Date.now() + 86400000)
@@ -105,5 +105,90 @@ describe('Titanium.Network cookie storage', function () {
 
 		should(getCookies(domainA)).be.empty();
 		should(getCookies(domainB)).be.empty();
+	});
+
+	it('returns cookies that are not stored at the root path', function () {
+		addCookie('path_cookie', '1', domainA, '/sub');
+
+		var cookies = getCookies(domainA).filter(function (cookie) {
+			return cookie.name === 'path_cookie';
+		});
+		should(cookies.length).be.eql(1);
+		should((Ti.Network.getHTTPCookies(domainA, '/sub', 'path_cookie') || []).length).be.eql(1);
+
+		Ti.Network.removeHTTPCookie(domainA, '/sub', 'path_cookie');
+
+		should(getCookies(domainA).filter(function (cookie) {
+			return cookie.name === 'path_cookie';
+		}).length).be.eql(0);
+	});
+
+	it('removeHTTPCookie() does not remove cookies of a parent domain', function () {
+		addCookie('session', 'parent', domainA);
+		addCookie('session', 'child', 'shop.' + domainA);
+
+		Ti.Network.removeHTTPCookie('shop.' + domainA, path, 'session');
+
+		var remainingDomains = getCookies('shop.' + domainA).map(function (cookie) {
+			return cookie.domain;
+		});
+		should(remainingDomains.indexOf('shop.' + domainA)).be.eql(-1);
+		should(getCookies(domainA).map(function (cookie) {
+			return cookie.domain;
+		}).indexOf(domainA)).be.above(-1);
+	});
+
+});
+
+
+describe('Titanium.Network cookie storage with a WebView', function () {
+	var utilities = require('./utilities/utilities');
+
+	// Android's web view uses the system cookie manager, which is not shared
+	// with the Titanium.Network cookie storage.
+	var itIf = (utilities.isIOS() || utilities.isMacOS()) ? it : it.skip;
+
+	function findWebViewCookie() {
+		var cookies = Ti.Network.getHTTPCookiesForDomain('httpbin.org') || [];
+		for (var i = 0; i < cookies.length; i++) {
+			if (cookies[i].name === 'titanium_webview_cookie') {
+				return cookies[i];
+			}
+		}
+		return null;
+	}
+
+	after(function () {
+		Ti.Network.removeAllHTTPCookies();
+	});
+
+	itIf('cookies set by a page are visible and can be removed', function (finish) {
+		this.timeout(60000);
+
+		Ti.Network.removeAllHTTPCookies();
+
+		var window = Ti.UI.createWindow();
+		var webView = Ti.UI.createWebView({
+			url: 'https://httpbin.org/cookies/set?titanium_webview_cookie=1'
+		});
+
+		webView.addEventListener('load', function () {
+			window.close();
+
+			try {
+				should(findWebViewCookie()).not.be.null();
+
+				Ti.Network.removeAllHTTPCookies();
+
+				should(findWebViewCookie()).be.null();
+			} catch (error) {
+				return finish(error);
+			}
+
+			finish();
+		});
+
+		window.add(webView);
+		window.open();
 	});
 });

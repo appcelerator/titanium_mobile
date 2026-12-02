@@ -7,10 +7,10 @@
 #ifdef USE_TI_UIWEBVIEW
 
 #import "TiUIWebView.h"
-#import "TiCookieStorage.h"
 #import "TiUIWebViewProxy.h"
 #import "TiUIiOSWebViewConfigurationProxy.h"
 #import "TiUIiOSWebViewDecisionHandlerProxy.h"
+#import "TiCookieStorage.h"
 #import "TiWebView.h"
 
 #import <TitaniumKit/Mimetypes.h>
@@ -445,6 +445,8 @@ static NSString *const baseInjectScript = @"Ti._hexish=function(a){var r='';var 
     [[self webView] setCustomUserAgent:userAgent];
   }
 
+  [TiCookieStorage syncCookiesForURL:request.URL];
+
   [[self webView] loadRequest:request];
 }
 
@@ -813,7 +815,7 @@ static NSString *const baseInjectScript = @"Ti._hexish=function(a){var r='';var 
 
   // Make the cookies set by the loaded page available to HTTPClient, including
   // honor the cookies that the page has deleted.
-  [TiCookieStorage syncCookiesForDomain:webView.URL.host];
+  [TiCookieStorage syncCookiesFromWebViewForDomain:webView.URL.host];
 
   if ([[self proxy] _hasListeners:@"load"]) {
     [[self proxy] fireEvent:@"load" withObject:@{ @"url" : webView.URL.absoluteString, @"title" : webView.title }];
