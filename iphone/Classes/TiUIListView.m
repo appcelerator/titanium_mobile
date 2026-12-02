@@ -6,6 +6,7 @@
  */
 #ifdef USE_TI_UILISTVIEW
 #import "TiUIListView.h"
+#import "TiTableHeaderFooterWrapper.h"
 #import "TiUILabelProxy.h"
 #import "TiUIListItem.h"
 #import "TiUIListItemProxy.h"
@@ -37,8 +38,12 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   TiDimension _rowHeight;
   TiViewProxy *_headerViewProxy;
   TiViewProxy *_searchWrapper;
+  TiViewProxy *_headerBackground;
   TiViewProxy *_headerWrapper;
   TiViewProxy *_footerViewProxy;
+  TiViewProxy *_footerWrapper;
+  CALayer *_headerBackgroundLayer;
+  CALayer *_footerBackgroundLayer;
   TiViewProxy *_pullViewProxy;
 #ifdef USE_TI_UIREFRESHCONTROL
   TiUIRefreshControlProxy *_refreshControlProxy;
@@ -119,6 +124,8 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
 
   [[NSNotificationCenter defaultCenter] removeObserver:self];
+  [self observeBackgroundOfView:nil layer:&_headerBackgroundLayer];
+  [self observeBackgroundOfView:nil layer:&_footerBackgroundLayer];
 
   _tableView.delegate = nil;
   _tableView.dataSource = nil;
@@ -139,8 +146,10 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   RELEASE_TO_NIL(_pullViewProxy);
   RELEASE_TO_NIL(_headerViewProxy);
   RELEASE_TO_NIL(_searchWrapper);
+  RELEASE_TO_NIL(_headerBackground);
   RELEASE_TO_NIL(_headerWrapper)
   RELEASE_TO_NIL(_footerViewProxy);
+  RELEASE_TO_NIL(_footerWrapper);
   RELEASE_TO_NIL(searchViewProxy);
   RELEASE_TO_NIL(searchController);
   RELEASE_TO_NIL(dimmingView);
@@ -186,6 +195,85 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   if (_footerViewProxy == nil) {
     _footerViewProxy = [self initWrapperProxy];
     [self setHeaderFooter:_footerViewProxy isHeader:NO];
+    _footerWrapper = [self initWrapperProxy];
+    [_footerViewProxy add:_footerWrapper];
+    [self updateHeaderFooterInsets];
+  }
+}
+
+// The left and right safe area (the notch in landscape, a vertical bar) that
+// rows, section views and the header and footer view are kept out of.
+//
+// The table fills this view, so both have the same insets, but the table gets
+// its new ones only after safeAreaInsetsDidChange has run here. Everything
+// reads the insets of this view, so nothing is measured with the old ones.
+- (UIEdgeInsets)sideSafeAreaInsets
+{
+  if (_tableView == nil || !_tableView.insetsContentViewsToSafeArea) {
+    return UIEdgeInsetsZero;
+  }
+  UIEdgeInsets insets = self.safeAreaInsets;
+  return UIEdgeInsetsMake(0, insets.left, 0, insets.right);
+}
+
+// The header and footer view sit between the left and right safe area, like
+// row content. The search bar keeps the full width.
+- (void)updateHeaderFooterInsets
+{
+#ifndef TI_USE_AUTOLAYOUT
+  UIEdgeInsets insets = [self sideSafeAreaInsets];
+  if (_headerWrapper != nil) {
+    [_headerWrapper layoutProperties]->left = TiDimensionDip(insets.left);
+    [_headerWrapper layoutProperties]->right = TiDimensionDip(insets.right);
+  }
+  if (_footerWrapper != nil) {
+    [_footerWrapper layoutProperties]->left = TiDimensionDip(insets.left);
+    [_footerWrapper layoutProperties]->right = TiDimensionDip(insets.right);
+  }
+#endif
+  [self updateHeaderFooterBackground];
+}
+
+// The background color of the header and footer view still runs from edge to
+// edge, like the background of a row: the full width proxy around the view
+// takes it.
+- (void)updateHeaderFooterBackground
+{
+  [self updateBackgroundOf:_headerBackground from:_headerWrapper layer:&_headerBackgroundLayer];
+  [self updateBackgroundOf:_footerViewProxy from:_footerWrapper layer:&_footerBackgroundLayer];
+}
+
+- (void)updateBackgroundOf:(TiViewProxy *)backgroundProxy from:(TiViewProxy *)wrapper layer:(CALayer **)observedLayer
+{
+  TiViewProxy *viewProxy = [[wrapper children] firstObject];
+  UIView *view = [viewProxy viewInitialized] ? [viewProxy view] : nil;
+  [self observeBackgroundOfView:view layer:observedLayer];
+  if (backgroundProxy != nil && [backgroundProxy viewInitialized]) {
+    [backgroundProxy view].backgroundColor = [TiTableHeaderFooterWrapper fullWidthBackgroundColorOfView:view];
+  }
+}
+
+// The color is taken again when it changes while nothing else does.
+- (void)observeBackgroundOfView:(UIView *)view layer:(CALayer **)observedLayer
+{
+  CALayer *layer = view.layer;
+  if (layer == *observedLayer) {
+    return;
+  }
+  if (*observedLayer != nil) {
+    [TiTableHeaderFooterWrapper stopObserver:self ofBackgroundOfLayer:*observedLayer];
+    [*observedLayer release];
+  }
+  *observedLayer = [layer retain];
+  if (*observedLayer != nil) {
+    [TiTableHeaderFooterWrapper startObserver:self ofBackgroundOfLayer:*observedLayer];
+  }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+  if (object == _headerBackgroundLayer || object == _footerBackgroundLayer) {
+    [self updateHeaderFooterBackground];
   }
 }
 
@@ -200,13 +288,18 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
                isHeader:YES];
 
   _searchWrapper = [self initWrapperProxy];
+  // The header view is one level deeper than the search bar: it is kept out of
+  // the side safe area, and the level between has the full width for its
+  // background color.
+  _headerBackground = [self initWrapperProxy];
   _headerWrapper = [self initWrapperProxy];
 
   isSearchBarInNavigation = [TiUtils boolValue:[(TiViewProxy *)self.proxy valueForUndefinedKey:@"showSearchBarInNavBar"] def:NO];
   if (!isSearchBarInNavigation) {
     [_headerViewProxy add:_searchWrapper];
   }
-  [_headerViewProxy add:_headerWrapper];
+  [_headerViewProxy add:_headerBackground];
+  [_headerBackground add:_headerWrapper];
 }
 
 - (UITableView *)tableView
@@ -289,6 +382,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
   [super frameSizeChanged:frame bounds:bounds];
 
+  [self updateHeaderFooterInsets];
   if (_headerViewProxy != nil) {
     [_headerViewProxy parentSizeWillChange];
   }
@@ -345,11 +439,13 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   TiThreadPerformOnMainThread(
       ^{
         if (sender == _headerViewProxy) {
+          [self updateHeaderFooterBackground];
           UIView *headerView = [[self tableView] tableHeaderView];
           [headerView setFrame:[headerView bounds]];
           [[self tableView] setTableHeaderView:headerView];
           [((TiUIListViewProxy *)[self proxy]) contentsWillChange];
         } else if (sender == _footerViewProxy) {
+          [self updateHeaderFooterBackground];
           UIView *footerView = [[self tableView] tableFooterView];
           [footerView setFrame:[footerView bounds]];
           [[self tableView] setTableFooterView:footerView];
@@ -480,10 +576,20 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 // landscape, a vertical bar), so rows are measured that much narrower.
 - (CGFloat)rowSafeAreaWidth:(UITableView *)tableView
 {
-  if (tableView == nil || !tableView.insetsContentViewsToSafeArea || tableView.style == UITableViewStyleInsetGrouped) {
+  if (tableView == nil || tableView.style == UITableViewStyleInsetGrouped) {
     return 0;
   }
-  return tableView.safeAreaInsets.left + tableView.safeAreaInsets.right;
+  UIEdgeInsets insets = [self sideSafeAreaInsets];
+  return insets.left + insets.right;
+}
+
+// Section header and footer views sit between the left and right safe area
+// too, so they are measured at that width.
+- (CGSize)sectionViewSize:(UITableView *)tableView
+{
+  CGSize size = tableView.bounds.size;
+  size.width = MAX(0, size.width - [self rowSafeAreaWidth:tableView]);
+  return size;
 }
 
 - (void)safeAreaInsetsDidChange
@@ -496,9 +602,36 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     return;
   }
   rowSafeAreaInsets = insets;
-  if (_tableView != nil && _tableView.insetsContentViewsToSafeArea) {
-    [_tableView reloadData];
+  if (_tableView == nil || !_tableView.insetsContentViewsToSafeArea) {
+    return;
   }
+  [self updateHeaderFooterInsets];
+  [_headerViewProxy parentSizeWillChange];
+  [_footerViewProxy parentSizeWillChange];
+  if (_tableView.window == nil || ![self tableMatchesData]) {
+    // Not on screen, where UIKit warns about an update, or the data has
+    // changed and the table has not been told yet, where an update throws.
+    [_tableView reloadData];
+    return;
+  }
+  // An empty update measures every row height again and keeps the cells, so
+  // the selection and an open swipe action stay. reloadData drops both.
+  [_tableView beginUpdates];
+  [_tableView endUpdates];
+}
+
+- (BOOL)tableMatchesData
+{
+  NSInteger sectionCount = [self numberOfSectionsInTableView:_tableView];
+  if (sectionCount != [_tableView numberOfSections]) {
+    return NO;
+  }
+  for (NSInteger section = 0; section < sectionCount; section++) {
+    if ([self tableView:_tableView numberOfRowsInSection:section] != [_tableView numberOfRowsInSection:section]) {
+      return NO;
+    }
+  }
+  return YES;
 }
 
 - (id)valueWithKey:(NSString *)key atIndexPath:(NSIndexPath *)indexPath
@@ -766,12 +899,14 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     [self.tableView setTableFooterView:nil];
     [_footerViewProxy windowDidClose];
     RELEASE_TO_NIL(_footerViewProxy);
+    RELEASE_TO_NIL(_footerWrapper);
+    [self updateHeaderFooterBackground];
     [((TiUIListViewProxy *)[self proxy]) contentsWillChange];
   } else {
     [self configureFooter];
-    [_footerViewProxy removeAllChildren:nil];
+    [_footerWrapper removeAllChildren:nil];
     TiViewProxy *theProxy = [[self class] titleViewForText:[TiUtils stringValue:args] inTable:[self tableView] footer:YES];
-    [_footerViewProxy add:theProxy];
+    [_footerWrapper add:theProxy];
   }
 }
 
@@ -794,11 +929,13 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     [self.tableView setTableFooterView:nil];
     [_footerViewProxy windowDidClose];
     RELEASE_TO_NIL(_footerViewProxy);
+    RELEASE_TO_NIL(_footerWrapper);
+    [self updateHeaderFooterBackground];
     [((TiUIListViewProxy *)[self proxy]) contentsWillChange];
   } else {
     [self configureFooter];
-    [_footerViewProxy removeAllChildren:nil];
-    [_footerViewProxy add:(TiViewProxy *)args];
+    [_footerWrapper removeAllChildren:nil];
+    [_footerWrapper add:(TiViewProxy *)args];
   }
 }
 
@@ -1794,25 +1931,25 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 {
   if (searchActive) {
     if (keepSectionsInSearch && ([_searchResults count] > 0)) {
-      return [self sectionView:section forLocation:@"headerView" section:nil];
+      return [TiTableHeaderFooterWrapper wrapperForView:[self sectionView:section forLocation:@"headerView" section:nil] ofSection:YES];
     } else {
       return nil;
     }
   }
-  return [self sectionView:section forLocation:@"headerView" section:nil];
+  return [TiTableHeaderFooterWrapper wrapperForView:[self sectionView:section forLocation:@"headerView" section:nil] ofSection:YES];
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section
 {
   if (searchActive) {
     if (keepSectionsInSearch && ([_searchResults count] > 0)) {
-      return [self sectionView:section forLocation:@"footerView" section:nil];
+      return [TiTableHeaderFooterWrapper wrapperForView:[self sectionView:section forLocation:@"footerView" section:nil] ofSection:YES];
     } else {
       return nil;
     }
   }
 
-  return [self sectionView:section forLocation:@"footerView" section:nil];
+  return [TiTableHeaderFooterWrapper wrapperForView:[self sectionView:section forLocation:@"footerView" section:nil] ofSection:YES];
 }
 
 #define DEFAULT_SECTION_HEADERFOOTER_HEIGHT 29.0
@@ -1843,7 +1980,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
       break;
     case TiDimensionTypeAuto:
     case TiDimensionTypeAutoSize:
-      size += [viewProxy autoHeightForSize:[self.tableView bounds].size];
+      size += [viewProxy autoHeightForSize:[self sectionViewSize:tableView]];
       break;
     default:
       size += DEFAULT_SECTION_HEADERFOOTER_HEIGHT;
@@ -1905,7 +2042,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
       break;
     case TiDimensionTypeAuto:
     case TiDimensionTypeAutoSize:
-      size += [viewProxy autoHeightForSize:[self.tableView bounds].size];
+      size += [viewProxy autoHeightForSize:[self sectionViewSize:tableView]];
       break;
     default:
       size += DEFAULT_SECTION_HEADERFOOTER_HEIGHT;
