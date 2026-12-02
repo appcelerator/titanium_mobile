@@ -38,9 +38,12 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   TiDimension _rowHeight;
   TiViewProxy *_headerViewProxy;
   TiViewProxy *_searchWrapper;
+  TiViewProxy *_headerBackground;
   TiViewProxy *_headerWrapper;
   TiViewProxy *_footerViewProxy;
   TiViewProxy *_footerWrapper;
+  CALayer *_headerBackgroundLayer;
+  CALayer *_footerBackgroundLayer;
   TiViewProxy *_pullViewProxy;
 #ifdef USE_TI_UIREFRESHCONTROL
   TiUIRefreshControlProxy *_refreshControlProxy;
@@ -121,6 +124,8 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
 
   [[NSNotificationCenter defaultCenter] removeObserver:self];
+  [self observeBackgroundOfView:nil layer:&_headerBackgroundLayer];
+  [self observeBackgroundOfView:nil layer:&_footerBackgroundLayer];
 
   _tableView.delegate = nil;
   _tableView.dataSource = nil;
@@ -141,6 +146,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   RELEASE_TO_NIL(_pullViewProxy);
   RELEASE_TO_NIL(_headerViewProxy);
   RELEASE_TO_NIL(_searchWrapper);
+  RELEASE_TO_NIL(_headerBackground);
   RELEASE_TO_NIL(_headerWrapper)
   RELEASE_TO_NIL(_footerViewProxy);
   RELEASE_TO_NIL(_footerWrapper);
@@ -195,15 +201,27 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   }
 }
 
+// The left and right safe area (the notch in landscape, a vertical bar) that
+// rows, section views and the header and footer view are kept out of.
+//
+// The table fills this view, so both have the same insets, but the table gets
+// its new ones only after safeAreaInsetsDidChange has run here. Everything
+// reads the insets of this view, so nothing is measured with the old ones.
+- (UIEdgeInsets)sideSafeAreaInsets
+{
+  if (_tableView == nil || !_tableView.insetsContentViewsToSafeArea) {
+    return UIEdgeInsetsZero;
+  }
+  UIEdgeInsets insets = self.safeAreaInsets;
+  return UIEdgeInsetsMake(0, insets.left, 0, insets.right);
+}
+
 // The header and footer view sit between the left and right safe area, like
 // row content. The search bar keeps the full width.
 - (void)updateHeaderFooterInsets
 {
 #ifndef TI_USE_AUTOLAYOUT
-  UIEdgeInsets insets = UIEdgeInsetsZero;
-  if (_tableView != nil && _tableView.insetsContentViewsToSafeArea) {
-    insets = self.safeAreaInsets;
-  }
+  UIEdgeInsets insets = [self sideSafeAreaInsets];
   if (_headerWrapper != nil) {
     [_headerWrapper layoutProperties]->left = TiDimensionDip(insets.left);
     [_headerWrapper layoutProperties]->right = TiDimensionDip(insets.right);
@@ -213,6 +231,50 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     [_footerWrapper layoutProperties]->right = TiDimensionDip(insets.right);
   }
 #endif
+  [self updateHeaderFooterBackground];
+}
+
+// The background color of the header and footer view still runs from edge to
+// edge, like the background of a row: the full width proxy around the view
+// takes it.
+- (void)updateHeaderFooterBackground
+{
+  [self updateBackgroundOf:_headerBackground from:_headerWrapper layer:&_headerBackgroundLayer];
+  [self updateBackgroundOf:_footerViewProxy from:_footerWrapper layer:&_footerBackgroundLayer];
+}
+
+- (void)updateBackgroundOf:(TiViewProxy *)backgroundProxy from:(TiViewProxy *)wrapper layer:(CALayer **)observedLayer
+{
+  TiViewProxy *viewProxy = [[wrapper children] firstObject];
+  UIView *view = [viewProxy viewInitialized] ? [viewProxy view] : nil;
+  [self observeBackgroundOfView:view layer:observedLayer];
+  if (backgroundProxy != nil && [backgroundProxy viewInitialized]) {
+    [backgroundProxy view].backgroundColor = [TiTableHeaderFooterWrapper fullWidthBackgroundColorOfView:view];
+  }
+}
+
+// The color is taken again when it changes while nothing else does.
+- (void)observeBackgroundOfView:(UIView *)view layer:(CALayer **)observedLayer
+{
+  CALayer *layer = view.layer;
+  if (layer == *observedLayer) {
+    return;
+  }
+  if (*observedLayer != nil) {
+    [TiTableHeaderFooterWrapper stopObserver:self ofBackgroundOfLayer:*observedLayer];
+    [*observedLayer release];
+  }
+  *observedLayer = [layer retain];
+  if (*observedLayer != nil) {
+    [TiTableHeaderFooterWrapper startObserver:self ofBackgroundOfLayer:*observedLayer];
+  }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+  if (object == _headerBackgroundLayer || object == _footerBackgroundLayer) {
+    [self updateHeaderFooterBackground];
+  }
 }
 
 - (void)configureHeaders
@@ -226,13 +288,18 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
                isHeader:YES];
 
   _searchWrapper = [self initWrapperProxy];
+  // The header view is one level deeper than the search bar: it is kept out of
+  // the side safe area, and the level between has the full width for its
+  // background color.
+  _headerBackground = [self initWrapperProxy];
   _headerWrapper = [self initWrapperProxy];
 
   isSearchBarInNavigation = [TiUtils boolValue:[(TiViewProxy *)self.proxy valueForUndefinedKey:@"showSearchBarInNavBar"] def:NO];
   if (!isSearchBarInNavigation) {
     [_headerViewProxy add:_searchWrapper];
   }
-  [_headerViewProxy add:_headerWrapper];
+  [_headerViewProxy add:_headerBackground];
+  [_headerBackground add:_headerWrapper];
 }
 
 - (UITableView *)tableView
@@ -372,11 +439,13 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
   TiThreadPerformOnMainThread(
       ^{
         if (sender == _headerViewProxy) {
+          [self updateHeaderFooterBackground];
           UIView *headerView = [[self tableView] tableHeaderView];
           [headerView setFrame:[headerView bounds]];
           [[self tableView] setTableHeaderView:headerView];
           [((TiUIListViewProxy *)[self proxy]) contentsWillChange];
         } else if (sender == _footerViewProxy) {
+          [self updateHeaderFooterBackground];
           UIView *footerView = [[self tableView] tableFooterView];
           [footerView setFrame:[footerView bounds]];
           [[self tableView] setTableFooterView:footerView];
@@ -507,10 +576,11 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
 // landscape, a vertical bar), so rows are measured that much narrower.
 - (CGFloat)rowSafeAreaWidth:(UITableView *)tableView
 {
-  if (tableView == nil || !tableView.insetsContentViewsToSafeArea || tableView.style == UITableViewStyleInsetGrouped) {
+  if (tableView == nil || tableView.style == UITableViewStyleInsetGrouped) {
     return 0;
   }
-  return tableView.safeAreaInsets.left + tableView.safeAreaInsets.right;
+  UIEdgeInsets insets = [self sideSafeAreaInsets];
+  return insets.left + insets.right;
 }
 
 // Section header and footer views sit between the left and right safe area
@@ -830,6 +900,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     [_footerViewProxy windowDidClose];
     RELEASE_TO_NIL(_footerViewProxy);
     RELEASE_TO_NIL(_footerWrapper);
+    [self updateHeaderFooterBackground];
     [((TiUIListViewProxy *)[self proxy]) contentsWillChange];
   } else {
     [self configureFooter];
@@ -859,6 +930,7 @@ static TiViewProxy *FindViewProxyWithBindIdContainingPoint(UIView *view, CGPoint
     [_footerViewProxy windowDidClose];
     RELEASE_TO_NIL(_footerViewProxy);
     RELEASE_TO_NIL(_footerWrapper);
+    [self updateHeaderFooterBackground];
     [((TiUIListViewProxy *)[self proxy]) contentsWillChange];
   } else {
     [self configureFooter];

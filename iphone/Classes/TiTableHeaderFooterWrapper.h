@@ -14,9 +14,12 @@
  *
  * UIKit stretches these views across the whole table and only insets the
  * content of cells, so the table gets this wrapper and the view sits inside.
+ * The wrapper takes the background color of the view, so the color still
+ * runs from edge to edge like the background of a row.
  */
 @interface TiTableHeaderFooterWrapper : UIView {
   UIView *contentView;
+  CALayer *backgroundLayer;
   BOOL ofSection;
 }
 
@@ -28,6 +31,28 @@
  * the height of the view.
  */
 + (TiTableHeaderFooterWrapper *)wrapperForView:(UIView *)view ofSection:(BOOL)ofSection;
+
+/**
+ * Returns the background color of a header or footer view that the full width
+ * around the view is filled with, nil when it has none that can be used.
+ * @param view The header or footer view.
+ */
++ (UIColor *)fullWidthBackgroundColorOfView:(UIView *)view;
+
+/**
+ * Tells an observer when the result of fullWidthBackgroundColorOfView: can
+ * have changed, so a color that is set later reaches the full width too.
+ * The observer gets observeValueForKeyPath:ofObject:change:context: with the
+ * layer of the view as the object.
+ * @param observer The observer. It keeps the layer and stops with it.
+ * @param layer The layer of the header or footer view.
+ */
++ (void)startObserver:(NSObject *)observer ofBackgroundOfLayer:(CALayer *)layer;
+
+/**
+ * Ends what startObserver:ofBackgroundOfLayer: started.
+ */
++ (void)stopObserver:(NSObject *)observer ofBackgroundOfLayer:(CALayer *)layer;
 
 /**
  * Gives the wrapper the height of its view. The table reads it when the

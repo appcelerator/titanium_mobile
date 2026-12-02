@@ -2739,12 +2739,27 @@
 
   if (tableview.style == UITableViewStyleInsetGrouped) {
     rowWidth -= tableview.layoutMargins.left + tableview.layoutMargins.right;
-  } else if (tableview.insetsContentViewsToSafeArea) {
+  } else {
     // UIKit draws row content inside the left and right safe area (the notch
     // in landscape, a vertical bar), so rows are measured at that width.
-    rowWidth -= tableview.safeAreaInsets.left + tableview.safeAreaInsets.right;
+    UIEdgeInsets insets = [self sideSafeAreaInsets];
+    rowWidth -= insets.left + insets.right;
   }
   return MAX(0, rowWidth);
+}
+
+// The left and right safe area that rows and section views are kept out of.
+//
+// The table fills this view, so both have the same insets, but the table gets
+// its new ones only after safeAreaInsetsDidChange has run here. Everything
+// reads the insets of this view, so nothing is measured with the old ones.
+- (UIEdgeInsets)sideSafeAreaInsets
+{
+  if (tableview == nil || !tableview.insetsContentViewsToSafeArea) {
+    return UIEdgeInsetsZero;
+  }
+  UIEdgeInsets insets = self.safeAreaInsets;
+  return UIEdgeInsetsMake(0, insets.left, 0, insets.right);
 }
 
 // Section header and footer views sit between the left and right safe area,
@@ -2752,8 +2767,9 @@
 - (CGSize)sectionViewSize
 {
   CGSize size = tableview.bounds.size;
-  if (tableview.style != UITableViewStyleInsetGrouped && tableview.insetsContentViewsToSafeArea) {
-    size.width = MAX(0, size.width - tableview.safeAreaInsets.left - tableview.safeAreaInsets.right);
+  if (tableview.style != UITableViewStyleInsetGrouped) {
+    UIEdgeInsets insets = [self sideSafeAreaInsets];
+    size.width = MAX(0, size.width - insets.left - insets.right);
   }
   return size;
 }

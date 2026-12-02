@@ -26,6 +26,81 @@
   return [[[TiTableHeaderFooterWrapper alloc] initWithView:view ofSection:ofSection] autorelease];
 }
 
++ (UIColor *)fullWidthBackgroundColorOfView:(UIView *)view
+{
+  UIColor *color = view.backgroundColor;
+  if (color == nil || view.hidden || view.alpha < 1 || CGColorGetAlpha(color.CGColor) < 1) {
+    // A translucent color would be drawn twice where the view is.
+    return nil;
+  }
+  if ([view isKindOfClass:[TiUIView class]]) {
+    // A gradient or an image covers the color and ends with the view.
+    TiProxy *proxy = [(TiUIView *)view proxy];
+    if ([proxy valueForUndefinedKey:@"backgroundGradient"] != nil || [proxy valueForUndefinedKey:@"backgroundImage"] != nil) {
+      return nil;
+    }
+  }
+  return color;
+}
+
+// What fullWidthBackgroundColorOfView: reads from the layer of a view.
+static NSArray<NSString *> *TiTableHeaderFooterBackgroundKeyPaths(void)
+{
+  return @[ @"backgroundColor", @"opacity", @"hidden" ];
+}
+
++ (void)startObserver:(NSObject *)observer ofBackgroundOfLayer:(CALayer *)layer
+{
+  for (NSString *keyPath in TiTableHeaderFooterBackgroundKeyPaths()) {
+    [layer addObserver:observer forKeyPath:keyPath options:0 context:NULL];
+  }
+}
+
++ (void)stopObserver:(NSObject *)observer ofBackgroundOfLayer:(CALayer *)layer
+{
+  for (NSString *keyPath in TiTableHeaderFooterBackgroundKeyPaths()) {
+    [layer removeObserver:observer forKeyPath:keyPath];
+  }
+}
+
+- (void)dealloc
+{
+  [self observeBackgroundOfView:nil];
+  [super dealloc];
+}
+
+// The wrapper takes the background color of the view, also one that is set
+// while nothing else changes.
+- (void)observeBackgroundOfView:(UIView *)view
+{
+  CALayer *layer = view.layer;
+  if (layer == backgroundLayer) {
+    return;
+  }
+  if (backgroundLayer != nil) {
+    [TiTableHeaderFooterWrapper stopObserver:self ofBackgroundOfLayer:backgroundLayer];
+    [backgroundLayer release];
+  }
+  backgroundLayer = [layer retain];
+  if (backgroundLayer != nil) {
+    [TiTableHeaderFooterWrapper startObserver:self ofBackgroundOfLayer:backgroundLayer];
+  }
+}
+
+- (void)updateBackground
+{
+  UIView *view = contentView.subviews.firstObject;
+  [self observeBackgroundOfView:view];
+  self.backgroundColor = [TiTableHeaderFooterWrapper fullWidthBackgroundColorOfView:view];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+  if (object == backgroundLayer) {
+    [self updateBackground];
+  }
+}
+
 - (id)initWithView:(UIView *)view ofSection:(BOOL)ofSection_
 {
   CGRect frame = CGRectMake(0, 0, view.bounds.size.width, view.bounds.size.height);
@@ -72,6 +147,7 @@
   // as it was without the wrapper.
   CGFloat height = ofSection ? size.height : MAX(size.height, self.superview.bounds.size.height);
   contentView.frame = CGRectMake(insets.left, 0, width, height);
+  [self updateBackground];
 
   for (UIView *view in contentView.subviews) {
     // UIKit stretched the view to the width of the table, so it fills the
