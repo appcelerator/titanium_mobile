@@ -548,6 +548,15 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 	}
 
 	/**
+	 * Determines if this activity is in the foreground and can start activities.
+	 * @return true if between onResume() and onPause().
+	 */
+	boolean isActivityResumed()
+	{
+		return this.isResumed;
+	}
+
+	/**
 	 * Re-creates the activities of windows that the OS destroyed while this root activity survived,
 	 * such as when an incoming intent with the FLAG_ACTIVITY_CLEAR_TOP flag cleared all activities
 	 * above this one. This restores the app's UI without restarting the JavaScript runtime.

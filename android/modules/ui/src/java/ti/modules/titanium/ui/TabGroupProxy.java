@@ -289,7 +289,7 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 	@Kroll.getProperty(name = "activity")
 	public ActivityProxy _getActivity()
 	{
-		final AppCompatActivity activity = tabGroupActivity.get();
+		final AppCompatActivity activity = (tabGroupActivity != null) ? tabGroupActivity.get() : null;
 
 		if (activity instanceof TiBaseActivity) {
 			return ((TiBaseActivity) activity).getActivityProxy();

@@ -1886,17 +1886,18 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 				// with the FLAG_ACTIVITY_CLEAR_TOP flag clears all activities above the root activity,
 				// such as a notification tap or the system media output switcher. Re-hosting restores
 				// the app's UI without restarting the JavaScript runtime.
-				if (hadTiWindow && !this.wasFinishCalled && (this.window != null) && TiRootActivity.isScriptRunning()
+				TiRootActivity rootActivity = getTiApp().getRootActivity();
+				boolean isRootAlive =
+					(rootActivity != null) && !rootActivity.isFinishing() && !rootActivity.isDestroyed();
+				if (hadTiWindow && !this.wasFinishCalled && (this.window != null) && isRootAlive
+					&& TiRootActivity.isScriptRunning() && TiActivityWindows.hasWindow(windowId)
 					&& this.window.detachForRehost()) {
 					Log.d(TAG, "Detaching window " + windowId + " for re-host. Activity = " + this, Log.DEBUG_MODE);
 					TiActivityWindows.addPendingRehost(windowId, this.launchIntent);
 					isRehostingWindow = true;
 
 					// Re-create the window activity as soon as possible if the root activity is visible.
-					TiRootActivity rootActivity = getTiApp().getRootActivity();
-					if (rootActivity != null) {
-						rootActivity.scheduleRehostPendingWindows();
-					}
+					rootActivity.scheduleRehostPendingWindows();
 				} else {
 					TiActivityWindows.removeWindow(windowId);
 				}
@@ -1922,21 +1923,21 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 			view = null;
 		}
 		if (window != null) {
-			if (!isRehostingWindow) {
-				// If the OS is recreating this activity (such as on a dark/light theme switch), then keep the
-				// activity proxy's properties (onCreateOptionsMenu, onResume, etc.) and the ActionBar settings
-				// applied from JS so the window can re-apply them to the new activity.
-				if (!isFinishing && (activityProxy != null)) {
-					KrollDict activityProperties = null;
-					if (activityProxy.getProperties() != null) {
-						activityProperties = new KrollDict(activityProxy.getProperties());
-					}
-					Map<String, Object> actionBarState = null;
-					if (activityProxy.peekActionBar() != null) {
-						actionBarState = activityProxy.peekActionBar().getStateToRestore();
-					}
-					window.setSavedActivityState(activityProperties, actionBarState);
+			// If the OS is recreating this activity (such as on a dark/light theme switch) or the window
+			// is re-hosted in a new activity, then keep the activity proxy's properties (onCreateOptionsMenu,
+			// onResume, etc.) and the ActionBar settings applied from JS so the window can re-apply them.
+			if ((!isFinishing || isRehostingWindow) && (activityProxy != null)) {
+				KrollDict activityProperties = null;
+				if (activityProxy.getProperties() != null) {
+					activityProperties = new KrollDict(activityProxy.getProperties());
 				}
+				Map<String, Object> actionBarState = null;
+				if (activityProxy.peekActionBar() != null) {
+					actionBarState = activityProxy.peekActionBar().getStateToRestore();
+				}
+				window.setSavedActivityState(activityProperties, actionBarState);
+			}
+			if (!isRehostingWindow) {
 				window.closeFromActivity(isFinishing);
 			}
 			window = null;

@@ -151,7 +151,23 @@ public abstract class TiWindowProxy extends TiViewProxy
 				options = new KrollDict();
 			}
 
-			handleOpen(options);
+			// If the OS destroyed window activities which are about to be re-created, then open this
+			// window after them. Otherwise the re-created windows would cover this window.
+			final KrollDict finalOptions = options;
+			TiActivityWindows.runAfterRehost(() -> {
+				if (!opening) {
+					return;
+				}
+				if (closePromise != null) {
+					// The window was closed before it could be opened. Settle both promises instead
+					// of leaving the caller hanging.
+					handleOpenFailure(new Throwable("Window was closed before it could be opened."));
+					closePromise.resolve(null);
+					closePromise = null;
+					return;
+				}
+				handleOpen(finalOptions);
+			});
 		});
 		return openPromise;
 	}
@@ -335,7 +351,8 @@ public abstract class TiWindowProxy extends TiViewProxy
 		}
 
 		// Release the views belonging to the destroyed activity.
-		releaseViews();
+		// Note: This keeps the "tab" and "tabGroup" references of a tab group's windows.
+		releaseViewsForActivityForcedToDestroy();
 
 		// Clear the destroyed activity reference and ready this proxy for re-hosting.
 		activity = null;

@@ -34,6 +34,12 @@ public final class TiActivityWindows
 	 */
 	private static final ArrayList<PendingRehost> pendingRehosts = new ArrayList<>(8);
 
+	/** Window opens that wait for the pending re-hosts, so that they end up on top of them. */
+	private static final ArrayList<Runnable> afterRehostRunnables = new ArrayList<>(4);
+
+	/** Set true while window activities are re-created one at a time. */
+	private static boolean isRehostInProgress;
+
 	private TiActivityWindows()
 	{
 	}
@@ -159,6 +165,55 @@ public final class TiActivityWindows
 	}
 
 	/**
+	 * Runs the given window open after all pending window activities have been re-created.
+	 * This keeps a window that is opened in the meantime, such as by a "newintent" event handler,
+	 * on top of the re-created windows.
+	 * <p>
+	 * Runs it immediately if no re-host is about to happen.
+	 * @param runnable The runnable which opens a window. Can be null.
+	 */
+	public static void runAfterRehost(Runnable runnable)
+	{
+		if (runnable == null) {
+			return;
+		}
+
+		// Only wait if a re-host is about to happen. This is the case if the root activity is
+		// resumed or if this class is in the middle of re-creating the window activities.
+		boolean isRehostImminent = false;
+		if (!pendingRehosts.isEmpty()) {
+			TiRootActivity rootActivity = TiApplication.getInstance().getRootActivity();
+			isRehostImminent = isRehostInProgress || ((rootActivity != null) && rootActivity.isActivityResumed());
+		}
+		if (isRehostImminent) {
+			afterRehostRunnables.add(runnable);
+		} else {
+			runnable.run();
+		}
+	}
+
+	/** Runs the waiting window opens if there is nothing left to re-host. */
+	private static void runAfterRehostRunnablesIfDone()
+	{
+		if (!pendingRehosts.isEmpty()) {
+			return;
+		}
+		isRehostInProgress = false;
+		if (afterRehostRunnables.isEmpty()) {
+			return;
+		}
+		ArrayList<Runnable> runnables = new ArrayList<>(afterRehostRunnables);
+		afterRehostRunnables.clear();
+		for (Runnable next : runnables) {
+			try {
+				next.run();
+			} catch (Exception ex) {
+				Log.e(TAG, "Failed to open a window after the re-host.", ex);
+			}
+		}
+	}
+
+	/**
 	 * Removes the given window from the pending re-host collection.
 	 * @param window Window to remove. Can be null.
 	 */
@@ -185,6 +240,7 @@ public final class TiActivityWindows
 				pendingRehosts.remove(index);
 			}
 		}
+		runAfterRehostRunnablesIfDone();
 	}
 
 	/**
@@ -206,6 +262,7 @@ public final class TiActivityWindows
 				windowProxy.cancelPendingRehost();
 			}
 		}
+		runAfterRehostRunnablesIfDone();
 	}
 
 	/**
@@ -241,15 +298,21 @@ public final class TiActivityWindows
 			}
 		}
 		if (nextToRehost == null) {
+			runAfterRehostRunnablesIfDone();
 			return false;
 		}
 		pendingRehosts.remove(nextToRehost);
+		isRehostInProgress = true;
 
 		// Re-create the window activity.
 		try {
 			Intent intent = new Intent(nextToRehost.launchIntent);
 			intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
 			activity.startActivity(intent);
+
+			// Activities are stacked in the order they are started. So, windows that waited for
+			// the re-host can be opened as soon as the last window activity has been started.
+			runAfterRehostRunnablesIfDone();
 			return true;
 		} catch (Exception ex) {
 			Log.e(TAG, "Failed to re-create window activity: " + nextToRehost.windowId, ex);
@@ -258,6 +321,7 @@ public final class TiActivityWindows
 			if (window instanceof TiWindowProxy windowProxy) {
 				windowProxy.cancelPendingRehost();
 			}
+			runAfterRehostRunnablesIfDone();
 			return false;
 		}
 	}
@@ -265,6 +329,8 @@ public final class TiActivityWindows
 	public static void dispose()
 	{
 		pendingRehosts.clear();
+		afterRehostRunnables.clear();
+		isRehostInProgress = false;
 		windowMap.clear();
 	}
 }
