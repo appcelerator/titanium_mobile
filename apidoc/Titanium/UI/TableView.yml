@@ -1497,6 +1497,29 @@ properties:
           If you want to show the search bar in navigation bar, set this property `true` during creation.
           Use the <Titanium.UI.Window.hidesSearchBarWhenScrolling> property to control the visibility of the
           searchbar when scrolling.
+
+          This property belongs to the table view and has to be set on it, not on the
+          <Titanium.UI.Window>. Setting it on a window has no effect and leaves the search bar in the
+          header of the table, where it scrolls with the content.
+
+          ``` xml
+          <Alloy>
+              <NavigationWindow>
+                  <Window hidesSearchBarWhenScrolling="false">
+                      <TableView showSearchBarInNavBar="true">
+                          <SearchBar hintText="Search" />
+                          <TableViewSection>
+                              <TableViewRow title="Row 1" />
+                          </TableViewSection>
+                      </TableView>
+                  </Window>
+              </NavigationWindow>
+          </Alloy>
+          ```
+
+          On some iOS versions the search bar is collapsed on first display when the table has enough
+          content to scroll and <Titanium.UI.Window.hidesSearchBarWhenScrolling> is `true`. Set that
+          property to `false` to keep the search bar visible at all times.
     type: Boolean
     default: false
     since: 8.1.0

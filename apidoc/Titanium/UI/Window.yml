@@ -1015,8 +1015,11 @@ properties:
         equals the top of your content view. When the user scrolls down, the search bar collapses into
         the navigation bar. Scrolling back to the top reveals the search bar again. When the value of
         this property is false, the search bar remains regardless of the current scroll position.
-        You must set <Titanium.UI.ListView.showSearchBarInNavBar> or <Titanium.UI.TableView.showSearchBarInNavBar>
-        property for this property to have any effect.
+
+        The search bar itself is configured on the list or table view, not on the window. Set
+        <Titanium.UI.ListView.showSearchBarInNavBar> or <Titanium.UI.TableView.showSearchBarInNavBar>
+        on that view for this property to have any effect; setting it on a window does not add a search
+        bar to the navigation bar.
     default: true
     type: Boolean
     platforms: [iphone, ipad, macos]
