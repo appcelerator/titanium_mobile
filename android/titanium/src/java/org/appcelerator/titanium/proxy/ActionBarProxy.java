@@ -36,8 +36,8 @@ public class ActionBarProxy extends KrollProxy
 
 	// Weak references so a proxy kept alive by JS cannot leak a destroyed activity
 	// or its view hierarchy (the toolbar's context is the activity).
-	private final WeakReference<AppCompatActivity> activityRef;
-	private final WeakReference<Toolbar> toolbarRef;
+	private WeakReference<AppCompatActivity> activityRef;
+	private WeakReference<Toolbar> toolbarRef;
 	private boolean showTitleEnabled = true;
 
 	// Keys for state that is not a Titanium property name.
@@ -47,9 +47,8 @@ public class ActionBarProxy extends KrollProxy
 	private static final String STATE_DISPLAY_SHOW_HOME = "displayShowHomeEnabled";
 	private static final String STATE_DISPLAY_SHOW_TITLE = "displayShowTitleEnabled";
 
-	// Values applied via this proxy, in the order they were applied. The activity owning the
-	// toolbar is destroyed and recreated on a dark/light theme switch, which drops this proxy.
-	// The window proxy survives and uses this state to restore the toolbar on the new activity.
+	// Values applied via this proxy, in the order they were applied. The window proxy uses
+	// this state to restore the toolbar after its activity is recreated.
 	// The "onHomeIconItemSelected" callback is recorded here too, because assigning it installs
 	// the default up arrow. Restoring it out of order would overwrite a later icon setting.
 	private final LinkedHashMap<String, Object> appliedState = new LinkedHashMap<>();
@@ -57,6 +56,12 @@ public class ActionBarProxy extends KrollProxy
 	public ActionBarProxy(AppCompatActivity activity)
 	{
 		super();
+		rebind(activity);
+	}
+
+	void rebind(AppCompatActivity activity)
+	{
+		setActivity(activity);
 		this.activityRef = new WeakReference<>(activity);
 		this.toolbarRef = new WeakReference<>(findActionBarToolbar(activity));
 	}
@@ -74,8 +79,7 @@ public class ActionBarProxy extends KrollProxy
 	}
 
 	/**
-	 * Returns a copy of everything applied via this proxy, so it can be re-applied to the
-	 * ActionBarProxy of a recreated activity via restoreState().
+	 * Returns a copy of the state to re-apply to the recreated activity's ActionBar.
 	 */
 	public Map<String, Object> getStateToRestore()
 	{
@@ -83,7 +87,7 @@ public class ActionBarProxy extends KrollProxy
 	}
 
 	/**
-	 * Re-applies state captured by getStateToRestore() from a previous activity's ActionBarProxy.
+	 * Re-applies state captured by getStateToRestore() before the activity was recreated.
 	 */
 	public void restoreState(Map<String, Object> state)
 	{

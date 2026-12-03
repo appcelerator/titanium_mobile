@@ -56,6 +56,7 @@ public class ActivityProxy extends KrollProxy implements TiActivityResultHandler
 	protected IntentProxy intentProxy;
 	protected DecorViewProxy savedDecorViewProxy;
 	protected ActionBarProxy actionBarProxy;
+	private boolean isActionBarProxyBorrowed;
 
 	private KrollFunction resultCallback;
 
@@ -295,7 +296,19 @@ public class ActivityProxy extends KrollProxy implements TiActivityResultHandler
 	{
 		AppCompatActivity activity = (AppCompatActivity) getWrappedActivity();
 		if (actionBarProxy == null && activity != null) {
-			actionBarProxy = new ActionBarProxy(activity);
+			TiWindowProxy window = getWindow();
+			if (window == null) {
+				actionBarProxy = new ActionBarProxy(activity);
+			} else {
+				actionBarProxy = window.getActionBarProxy();
+				if (actionBarProxy == null) {
+					actionBarProxy = new ActionBarProxy(activity);
+					window.setActionBarProxy(actionBarProxy);
+				} else {
+					actionBarProxy.rebind(activity);
+				}
+				isActionBarProxyBorrowed = true;
+			}
 		}
 		return actionBarProxy;
 	}
@@ -376,8 +389,11 @@ public class ActivityProxy extends KrollProxy implements TiActivityResultHandler
 			intentProxy = null;
 		}
 		if (actionBarProxy != null) {
-			actionBarProxy.release();
+			if (!isActionBarProxyBorrowed) {
+				actionBarProxy.release();
+			}
 			actionBarProxy = null;
+			isActionBarProxyBorrowed = false;
 		}
 	}
 
