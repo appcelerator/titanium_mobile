@@ -23,6 +23,46 @@ jobs:
           node-version: '26'
           java-version: '21'
 
+  # V8's mksnapshot tool only runs on Linux, so SDK builds on macOS and Windows download the snapshot header
+  # this job publishes. The header is named after the JS it was generated from: it is uploaded once and then
+  # stays valid for every build of that JS. Pull requests do not publish, so nothing unreviewed is served.
+  publish-v8-snapshot:
+    name: Publish V8 snapshot
+    needs: [android]
+    if: github.event_name == 'push' && github.repository_owner == 'tidev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: android-v8-snapshots
+    steps:
+      - name: Download snapshot header
+        uses: actions/download-artifact@v8
+        with:
+          name: v8-snapshot
+          path: v8-snapshot
+      - name: Upload to the snapshots release
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            # A parallel run may create the release first, in which case the second check passes.
+            gh release create "$RELEASE_TAG" --prerelease --latest=false \
+              --title "Android V8 snapshots" \
+              --notes "Not an SDK release. Holds the V8 snapshot headers that SDK builds on macOS and Windows download. See android/titanium/libv8-services.js." \
+              || gh release view "$RELEASE_TAG" > /dev/null
+          fi
+          for file in v8-snapshot/*.h; do
+            name=$(basename "$file")
+            if curl --silent --fail --head --location --output /dev/null "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG/$name"; then
+              echo "$name is already published."
+            else
+              gh release upload "$RELEASE_TAG" "$file"
+              echo "Published $name."
+            fi
+          done
+
   ios:
     runs-on: xcode-27
     name: iOS

@@ -46,10 +46,11 @@ export class AndroidBuilder {
 			},
 			transform: {
 				platform: 'android',
+				// Note: Ti.version, Ti.buildHash and Ti.buildDate are deliberately not inlined here.
+				// They differ for every build, and the rolled-up "ti.main.js" must stay identical between builds
+				// so that a V8 snapshot published by CI keeps matching it. See "android/titanium/libv8-services.js".
+				// The Android runtime provides these values natively.
 				Ti: {
-					version: this.sdkVersion,
-					buildHash: this.gitHash,
-					buildDate: this.timestamp,
 					Platform: {
 						osname: 'android',
 						name: 'android',
@@ -70,10 +71,12 @@ export class AndroidBuilder {
 	}
 
 	async build() {
-		// Set up the build system to fail if unable to generate a V8 snapshot. Needed for fast app startup times.
+		// On Linux, set up the build system to fail if unable to generate a V8 snapshot.
+		// macOS and Windows cannot generate one. They download the snapshot CI published for the JS being built
+		// and otherwise build without a snapshot, so a contributor changing "common/Resources" can still build.
 		// Note: Allow system to override this behavior if environment variable is already defined.
 		if (typeof process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === 'undefined') {
-			process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS = '1';
+			process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS = process.platform === 'linux' ? '1' : '0';
 		}
 
 		// Build the "titanium" library project only.

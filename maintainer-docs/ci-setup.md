@@ -24,7 +24,21 @@ This is the main workflow, it will run for branches and pull requests. It will u
 
 This is ran automatically on pull requests and on pushes to branches. There is no way to (and no need to) trigger this outside of those actions.
 
+On pushes it also publishes the Android V8 snapshot, see below.
+
 This has no requirements.
+
+#### Android V8 snapshot
+
+The Android runtime embeds a V8 snapshot of the SDK's startup JavaScript (`ti.main.js`, rolled up from `common/Resources`). V8's `mksnapshot` tool, which creates it, only runs on Linux, so SDK builds on macOS and Windows cannot generate one.
+
+Instead, the `android` job uploads the `V8Snapshots.h` header it generated as the `v8-snapshot` artifact, and on pushes the `publish-v8-snapshot` job adds it to the [`android-v8-snapshots`](https://github.com/tidev/titanium-sdk/releases/tag/android-v8-snapshots) release. That release is not an SDK release, it only holds these headers. The job creates it if it does not exist.
+
+The header's file name contains the V8 version and a hash of the header template and the startup script. A build on macOS or Windows computes the same name and downloads that file (`android/titanium/libv8-services.js`). If there is none, because the JS was changed locally or the change has not reached `main` or a release branch yet, the build prints a warning and produces an SDK without a snapshot, which loads `ti.main.js` normally. Set `TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS=1` to fail the build instead.
+
+For the name to stay the same between builds, the rolled-up `ti.main.js` must not contain values that differ per build. That is why `Ti.version`, `Ti.buildHash` and `Ti.buildDate` are not inlined into it (`babelOptions()` in `build/lib/android.js`).
+
+A fork can publish to its own release and point its builds at it with `TI_SDK_V8_SNAPSHOT_URL`, the URL of the directory the headers are downloaded from.
 
 ### Docs
 
@@ -32,7 +46,21 @@ This validates the documentation contained in `apidoc` using the `tdoc` tooling.
 
 This is ran automatically on pull requests and on pushes to branches. There is no way to (and no need to) trigger this outside of those actions.
 
+On pushes it also publishes the Android V8 snapshot, see below.
+
 This has no requirements.
+
+#### Android V8 snapshot
+
+The Android runtime embeds a V8 snapshot of the SDK's startup JavaScript (`ti.main.js`, rolled up from `common/Resources`). V8's `mksnapshot` tool, which creates it, only runs on Linux, so SDK builds on macOS and Windows cannot generate one.
+
+Instead, the `android` job uploads the `V8Snapshots.h` header it generated as the `v8-snapshot` artifact, and on pushes the `publish-v8-snapshot` job adds it to the [`android-v8-snapshots`](https://github.com/tidev/titanium-sdk/releases/tag/android-v8-snapshots) release. That release is not an SDK release, it only holds these headers. The job creates it if it does not exist.
+
+The header's file name contains the V8 version and a hash of the header template and the startup script. A build on macOS or Windows computes the same name and downloads that file (`android/titanium/libv8-services.js`). If there is none, because the JS was changed locally or the change has not reached `main` or a release branch yet, the build prints a warning and produces an SDK without a snapshot, which loads `ti.main.js` normally. Set `TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS=1` to fail the build instead.
+
+For the name to stay the same between builds, the rolled-up `ti.main.js` must not contain values that differ per build. That is why `Ti.version`, `Ti.buildHash` and `Ti.buildDate` are not inlined into it (`babelOptions()` in `build/lib/android.js`).
+
+A fork can publish to its own release and point its builds at it with `TI_SDK_V8_SNAPSHOT_URL`, the URL of the directory the headers are downloaded from.
 
 ### Release
 

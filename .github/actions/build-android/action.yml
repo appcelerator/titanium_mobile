@@ -90,6 +90,15 @@ runs:
         retention-days: 1
         path: android-build.tar.gz
 
+    # The V8 snapshot header under its published name. The Build workflow publishes it,
+    # so SDK builds on macOS and Windows, which cannot generate a snapshot, can download it.
+    - uses: actions/upload-artifact@v7
+      with:
+        name: v8-snapshot
+        retention-days: 1
+        path: dist/android/v8-snapshot/
+        if-no-files-found: error
+
     - name: Cleanup Gradle Cache
       # Remove some files from the Gradle cache, so they aren't cached by GitHub Actions.
       # Restoring these files from a GitHub Actions cache might cause problems for future builds.
