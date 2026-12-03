@@ -23,7 +23,7 @@ const execFile = util.promisify(child_process.execFile);
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 
-// Set by "titanium_mobile/build" SDK build scripts. When '1', a missing V8 snapshot fails the build.
+// Set by the SDK build scripts in "build/". When '1', a missing V8 snapshot fails the build.
 const snapshotsRequired = process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === '1';
 
 /**
@@ -42,7 +42,7 @@ function quotePath(filePath) {
 }
 
 /**
- * Async loads the "titanium_mobile/android/package.json" file and returns it as a dictionary.
+ * Async loads the "android/package.json" file and returns it as a dictionary.
  * @returns {Promise<Object>} Dictionary of the parsed JSON file if loaded successfully.
  */
 async function loadPackageJson() {
@@ -142,7 +142,7 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 }
 
 /**
- * Does a transpile/polyfill/rollup of our "titanium_mobile/common/Resources" JS files.
+ * Does a transpile/polyfill/rollup of our "common/Resources" JS files.
  * Will then generate a C++ header file providing a V8 snapshot of the rolled-up JS for fast startup times.
  */
 async function createSnapshot() {
@@ -186,12 +186,12 @@ async function createSnapshot() {
 }
 
 /**
- * Checks if the V8 library referenced by the "titanium_mobile/android/package.json" file is installed.
+ * Checks if the V8 library referenced by the "android/package.json" file is installed.
  * If not, then this function will automatically download/install it. Function will do nothing if already installed.
  */
 async function updateLibrary() {
 	// Fetch info about the V8 library we should be building with.
-	// This info is stored in our "package.json" under "titanium_mobile/android" folder.
+	// This info is stored in our "package.json" under the "android" folder.
 	const packageJsonData = await loadPackageJson();
 	const v8TargetVersion = packageJsonData.v8.version;
 	const v8TargetMode = packageJsonData.v8.mode;
@@ -225,7 +225,7 @@ async function updateLibrary() {
 if (import.meta.url.startsWith('file:') && process.argv[1] === fileURLToPath(import.meta.url)) {
 	if (process.argv[2] === 'create-snapshot') {
 		/**
-		 * Does a transpile/polyfill/rollup of our "titanium_mobile/common/Resources" JS files.
+		 * Does a transpile/polyfill/rollup of our "common/Resources" JS files.
 		 * Will then generate a C++ header file providing a V8 snapshot of the rolled-up JS for fast startup times.
 		 *
 		 * Will exit the process when the async operation ends. Intended to be called from the command line.
@@ -236,7 +236,7 @@ if (import.meta.url.startsWith('file:') && process.argv[1] === fileURLToPath(imp
 		});
 	} else if (process.argv[2] === 'update-library') {
 		/**
-		* Checks if the V8 library referenced by the "titanium_mobile/android/package.json" file is installed.
+		* Checks if the V8 library referenced by the "android/package.json" file is installed.
 		* If not, then this function will automatically download/install it. Function will do nothing if alredy installed.
 		*
 		* Will exit the process when the async operation ends. Intended to be called from the command line.
