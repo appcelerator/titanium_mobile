@@ -960,6 +960,21 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 			} catch (Throwable t) {
 				TiApplication.handleInternalException(t);
 			}
+
+			// If this window's activity was re-created after the OS destroyed it, then re-create the
+			// next destroyed window activity on top of this one.
+			if (window.wasActivityRehosted() && TiActivityWindows.hasPendingRehosts()) {
+				new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+					@Override
+					public void run()
+					{
+						TiRootActivity rootActivity = getTiApp().getRootActivity();
+						if ((rootActivity != null) && !rootActivity.isFinishing() && !rootActivity.isDestroyed()) {
+							TiActivityWindows.rehostNextPendingWindow(rootActivity);
+						}
+					}
+				}, 100);
+			}
 		}
 		if (activityProxy != null) {
 			dispatchCallback(TiC.PROPERTY_ON_CREATE, null);
@@ -1858,12 +1873,34 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 		// If activities is finished (not coming back), then stop tracking the activity and remove from collection.
 		boolean hadTiWindow = false;
+		boolean isRehostingWindow = false;
 		if (isFinishing) {
 			if (this.launchIntent != null) {
 				int windowId =
 					this.launchIntent.getIntExtra(TiC.INTENT_PROPERTY_WINDOW_ID, TiActivityWindows.INVALID_WINDOW_ID);
 				hadTiWindow = (windowId != TiActivityWindows.INVALID_WINDOW_ID);
-				TiActivityWindows.removeWindow(windowId);
+
+				// If the OS destroyed this activity without going through our finish() method, and the
+				// root activity hosting the JavaScript runtime is still alive, then keep the window open
+				// and queue it to be re-hosted in a new activity. This happens when an incoming intent
+				// with the FLAG_ACTIVITY_CLEAR_TOP flag clears all activities above the root activity,
+				// such as a notification tap or the system media output switcher. Re-hosting restores
+				// the app's UI without restarting the JavaScript runtime.
+				TiRootActivity rootActivity = getTiApp().getRootActivity();
+				boolean isRootAlive =
+					(rootActivity != null) && !rootActivity.isFinishing() && !rootActivity.isDestroyed();
+				if (hadTiWindow && !this.wasFinishCalled && (this.window != null) && isRootAlive
+					&& TiRootActivity.isScriptRunning() && TiActivityWindows.hasWindow(windowId)
+					&& this.window.detachForRehost()) {
+					Log.d(TAG, "Detaching window " + windowId + " for re-host. Activity = " + this, Log.DEBUG_MODE);
+					TiActivityWindows.addPendingRehost(windowId, this.launchIntent);
+					isRehostingWindow = true;
+
+					// Re-create the window activity as soon as possible if the root activity is visible.
+					rootActivity.scheduleRehostPendingWindows();
+				} else {
+					TiActivityWindows.removeWindow(windowId);
+				}
 			}
 			TiActivitySupportHelpers.removeSupportHelper(supportHelperId);
 		}
@@ -1886,10 +1923,10 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 			view = null;
 		}
 		if (window != null) {
-			// If the OS is recreating this activity (such as on a dark/light theme switch), then keep the
-			// activity proxy's properties (onCreateOptionsMenu, onResume, etc.) and the ActionBar settings
-			// applied from JS so the window can re-apply them to the new activity.
-			if (!isFinishing && (activityProxy != null)) {
+			// If the OS is recreating this activity (such as on a dark/light theme switch) or the window
+			// is re-hosted in a new activity, then keep the activity proxy's properties (onCreateOptionsMenu,
+			// onResume, etc.) and the ActionBar settings applied from JS so the window can re-apply them.
+			if ((!isFinishing || isRehostingWindow) && (activityProxy != null)) {
 				KrollDict activityProperties = null;
 				if (activityProxy.getProperties() != null) {
 					activityProperties = new KrollDict(activityProxy.getProperties());
@@ -1900,7 +1937,9 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 				}
 				window.setSavedActivityState(activityProperties, actionBarState);
 			}
-			window.closeFromActivity(isFinishing);
+			if (!isRehostingWindow) {
+				window.closeFromActivity(isFinishing);
+			}
 			window = null;
 		}
 		if (menuHelper != null) {
@@ -1929,7 +1968,8 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		// then the root activity is left alive with no UI. This happens when the root activity is
 		// relaunched with "singleTask" launch mode or with CLEAR_TOP|SINGLE_TOP flags while the
 		// app is backgrounded. Restart the app so the user doesn't end up on a blank screen.
-		if (isFinishing && !this.wasFinishCalled && hadTiWindow) {
+		// Note: Above case is handled by re-hosting the window instead, if it was still open.
+		if (isFinishing && !this.wasFinishCalled && hadTiWindow && !isRehostingWindow) {
 			restartIfRootActivityIsEmpty();
 		}
 	}

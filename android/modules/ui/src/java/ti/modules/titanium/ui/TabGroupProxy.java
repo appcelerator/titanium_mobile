@@ -289,7 +289,7 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 	@Kroll.getProperty(name = "activity")
 	public ActivityProxy _getActivity()
 	{
-		final AppCompatActivity activity = tabGroupActivity.get();
+		final AppCompatActivity activity = (tabGroupActivity != null) ? tabGroupActivity.get() : null;
 
 		if (activity instanceof TiBaseActivity) {
 			return ((TiBaseActivity) activity).getActivityProxy();
@@ -698,6 +698,13 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 	}
 
 	@Override
+	protected void onDetachedFromActivity()
+	{
+		// Clear the destroyed activity so it cannot be used before this tab group is re-hosted.
+		tabGroupActivity = null;
+	}
+
+	@Override
 	public void windowCreated(TiBaseActivity activity, Bundle savedInstanceState)
 	{
 		tabGroupActivity = new WeakReference<>(activity);
@@ -780,6 +787,10 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 	@Override
 	public void onWindowActivityCreated()
 	{
+		// If this activity is re-hosting a tab group that was never closed from JavaScript's point
+		// of view, then do not fire a 2nd "open" event.
+		boolean isRehosting = consumePendingRehost();
+
 		// Flag that this tab group has been opened.
 		opened = true;
 		opening = false;
@@ -788,7 +799,9 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 		restoreActivityState();
 
 		// Fire open event before we load and focus on first tab.
-		fireEvent(TiC.EVENT_OPEN, null);
+		if (!isRehosting) {
+			fireEvent(TiC.EVENT_OPEN, null);
+		}
 
 		// Finish open handling by loading proxy settings.
 		handlePostOpen();
@@ -848,6 +861,15 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 	protected void handleClose(@NonNull KrollDict options)
 	{
 		Log.d(TAG, "handleClose: " + options, Log.DEBUG_MODE);
+
+		// If the OS destroyed this tab group's activity while it was kept open for a re-host,
+		// then there is no activity left to finish. Complete the close from here.
+		if (isPendingRehost()) {
+			TiActivityWindows.removeWindow(this);
+			cancelPendingRehost();
+			return;
+		}
+
 		clearPendingOpenCallbacks();
 		boolean cancelledOpen = opening && !opened;
 		if (cancelledOpen) {

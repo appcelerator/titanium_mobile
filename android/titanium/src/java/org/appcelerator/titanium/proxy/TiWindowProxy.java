@@ -72,6 +72,15 @@ public abstract class TiWindowProxy extends TiViewProxy
 	private final TiWeakList<KrollProxy> proxiesWaitingForActivity = new TiWeakList<>();
 
 	protected boolean opened, opening;
+
+	/**
+	 * Set true if this window's activity was destroyed by the Android OS while this window stayed
+	 * open, and is now waiting to be re-created (re-hosted) by the root activity.
+	 */
+	private boolean pendingRehost;
+
+	/** Set true if this window's current activity was created to re-host this window. */
+	private boolean activityRehosted;
 	protected boolean isFocused;
 	protected int[] orientationModes = null;
 	protected TiViewProxy tabGroup;
@@ -142,7 +151,23 @@ public abstract class TiWindowProxy extends TiViewProxy
 				options = new KrollDict();
 			}
 
-			handleOpen(options);
+			// If the OS destroyed window activities which are about to be re-created, then open this
+			// window after them. Otherwise the re-created windows would cover this window.
+			final KrollDict finalOptions = options;
+			TiActivityWindows.runAfterRehost(() -> {
+				if (!opening) {
+					return;
+				}
+				if (closePromise != null) {
+					// The window was closed before it could be opened. Settle both promises instead
+					// of leaving the caller hanging.
+					handleOpenFailure(new Throwable("Window was closed before it could be opened."));
+					closePromise.resolve(null);
+					closePromise = null;
+					return;
+				}
+				handleOpen(finalOptions);
+			});
 		});
 		return openPromise;
 	}
@@ -302,6 +327,91 @@ public abstract class TiWindowProxy extends TiViewProxy
 		if (closePromise != null) {
 			closePromise.resolve(null);
 			closePromise = null; // FIXME: call release() first?
+		}
+	}
+
+	/**
+	 * Detaches this window from its activity after the Android OS destroyed the activity while this
+	 * window was still open. This happens when an intent clears all activities above the Titanium
+	 * root activity, such as a launcher intent with the FLAG_ACTIVITY_CLEAR_TOP flag.
+	 * <p>
+	 * The window is kept open from JavaScript's point of view and its views are released so that it
+	 * can be re-attached to a new activity later on. This allows the app's UI to be restored without
+	 * restarting the JavaScript runtime.
+	 * @return
+	 * Returns true if this window has been detached and is now waiting to be re-hosted.
+	 * <p>
+	 * Returns false if this window is not open or is already waiting to be re-hosted.
+	 */
+	public boolean detachForRehost()
+	{
+		// Validate.
+		if (!opened || pendingRehost) {
+			return false;
+		}
+
+		// Release the views belonging to the destroyed activity.
+		// Note: This keeps the "tab" and "tabGroup" references of a tab group's windows.
+		releaseViewsForActivityForcedToDestroy();
+
+		// Clear the destroyed activity reference and ready this proxy for re-hosting.
+		activity = null;
+		onDetachedFromActivity();
+		pendingRehost = true;
+		return true;
+	}
+
+	/**
+	 * Invoked after this window's activity reference has been cleared by detachForRehost().
+	 * Subclasses that track the activity with their own reference are to clear it here.
+	 */
+	protected void onDetachedFromActivity()
+	{
+	}
+
+	/**
+	 * Determines if this window is open, but its activity was destroyed by the OS.
+	 * @return true if this window is waiting to be re-hosted in a new activity.
+	 */
+	public boolean isPendingRehost()
+	{
+		return opened && pendingRehost;
+	}
+
+	/**
+	 * Determines if this window's activity is currently being re-created to re-host this window.
+	 * Clears the pending re-host flag.
+	 * @return true if the activity being created is re-hosting this window.
+	 */
+	protected boolean consumePendingRehost()
+	{
+		boolean isRehosting = pendingRehost;
+		pendingRehost = false;
+		activityRehosted = isRehosting;
+		return isRehosting;
+	}
+
+	/**
+	 * Determines if this window's current activity was created to re-host this window after the
+	 * Android OS destroyed its previous activity.
+	 * @return true if the current activity is a re-host.
+	 */
+	public boolean wasActivityRehosted()
+	{
+		return activityRehosted;
+	}
+
+	/**
+	 * Cancels a pending re-host and closes this window.
+	 */
+	public void cancelPendingRehost()
+	{
+		if (!pendingRehost) {
+			return;
+		}
+		pendingRehost = false;
+		if (opened) {
+			closeFromActivity(true);
 		}
 	}
 

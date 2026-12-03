@@ -51,6 +51,9 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 
 	private static final String TAG = "TiRootActivity";
 
+	/** Time to wait for the OS to finish destroying window activities before re-creating them. */
+	private static final long REHOST_DELAY_IN_MILLISECONDS = 250;
+
 	/**
 	 * Set true if Titanium "ti.main.js" script is currently loaded and running.
 	 * Set false if not loaded yet or if the JS runtime has been terminated after closing all activities.
@@ -63,6 +66,8 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 	private int runtimeStartedListenerId = KrollProxy.INVALID_EVENT_LISTENER_ID;
 	private boolean wasRuntimeStarted;
 	private boolean isDuplicateInstance;
+	private boolean isResumed;
+	private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
 	static
 	{
@@ -442,6 +447,10 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 				Log.e(TAG, "Error in onNewIntent() scanning for JSActivity.", ex);
 			}
 		}
+
+		// An intent with the FLAG_ACTIVITY_CLEAR_TOP flag destroys all activities above this root
+		// activity before the intent is delivered here. Re-create their windows if this is visible.
+		scheduleRehostPendingWindows();
 	}
 
 	protected void loadScript()
@@ -525,7 +534,67 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 		}
 
 		super.onResume();
+
+		// Re-create any window activities the OS destroyed while this root activity survived.
+		this.isResumed = true;
+		scheduleRehostPendingWindows();
 	}
+
+	@Override
+	protected void onPause()
+	{
+		this.isResumed = false;
+		super.onPause();
+	}
+
+	/**
+	 * Determines if this activity is in the foreground and can start activities.
+	 * @return true if between onResume() and onPause().
+	 */
+	boolean isActivityResumed()
+	{
+		return this.isResumed;
+	}
+
+	/**
+	 * Re-creates the activities of windows that the OS destroyed while this root activity survived,
+	 * such as when an incoming intent with the FLAG_ACTIVITY_CLEAR_TOP flag cleared all activities
+	 * above this one. This restores the app's UI without restarting the JavaScript runtime.
+	 * <p>
+	 * Note that the OS destroys the window activities 1 at a time and can resume this root activity
+	 * in-between. So the re-host is delayed a bit to give the OS a chance to destroy all of them
+	 * first. Every call restarts the delay.
+	 */
+	public void scheduleRehostPendingWindows()
+	{
+		// Do not continue if there are no windows to re-create.
+		if (!TiActivityWindows.hasPendingRehosts()) {
+			return;
+		}
+
+		// Delay the re-host and let the OS finish destroying the remaining window activities.
+		this.mainHandler.removeCallbacks(this.rehostPendingWindowsRunnable);
+		this.mainHandler.postDelayed(this.rehostPendingWindowsRunnable, REHOST_DELAY_IN_MILLISECONDS);
+	}
+
+	/** Re-creates the window activities after scheduleRehostPendingWindows() has been called. */
+	private final Runnable rehostPendingWindowsRunnable = new Runnable() {
+		@Override
+		public void run()
+		{
+			// Do not continue if this activity is gone or no longer visible.
+			if (!TiRootActivity.this.isResumed || isFinishing() || isDestroyed()) {
+				return;
+			}
+
+			// Re-create the destroyed window activities. The remaining ones are re-created on top
+			// of this one as each activity reaches its onCreate() method.
+			if (TiActivityWindows.rehostNextPendingWindow(TiRootActivity.this)) {
+				Log.i(TAG, "Re-created a window activity destroyed by the OS.");
+				overridePendingTransition(0, 0);
+			}
+		}
+	};
 
 	@Override
 	public void onConfigurationChanged(Configuration newConfig)
@@ -560,6 +629,15 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 		}
 
 		// This is the 1 and only root activity instance. Destroy it normally.
+
+		// If this root activity is going away for good, then windows waiting to be re-hosted can no
+		// longer be restored. Close them now so the app can clean up and release its resources.
+		// Note: Do not do this when the OS is temporarily destroying this activity (isFinishing is
+		//       false), because it intends to restore it later.
+		if (isFinishing()) {
+			TiActivityWindows.closePendingRehosts();
+		}
+
 		super.onDestroy();
 
 		// Null out the global root activity reference assigned via onCreate() method.
