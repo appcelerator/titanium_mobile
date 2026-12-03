@@ -1118,7 +1118,7 @@ properties:
     summary: If set to `false` it will prevent the WebView from opening new windows/tabs.
     type: Boolean
     platforms: [android]
-    since: "13.1.0"
+    since: "13.0.1"
     default: false
     availability: creation
 
