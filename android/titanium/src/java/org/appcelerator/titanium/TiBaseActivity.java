@@ -80,7 +80,6 @@ import android.os.Messenger;
 import android.os.PowerManager;
 import android.os.RemoteException;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.ContextCompat;
 
@@ -116,8 +115,7 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	private final TiWeakList<OnCreateOptionsMenuEvent> onCreateOptionsMenuListeners = new TiWeakList<>();
 	private final TiWeakList<OnPrepareOptionsMenuEvent> onPrepareOptionsMenuListeners = new TiWeakList<>();
 	private boolean sustainMode = false;
-	private int lastUIModeFlags = 0;
-	private int lastNightMode = AppCompatDelegate.MODE_NIGHT_UNSPECIFIED;
+	private int handledNightMode = Configuration.UI_MODE_NIGHT_UNDEFINED;
 	private Intent launchIntent = null;
 	private TiActionBarStyleHandler actionBarStyleHandler;
 	private TiActivitySafeAreaMonitor safeAreaMonitor;
@@ -754,12 +752,6 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 		this.safeAreaMonitor = new TiActivitySafeAreaMonitor(this, tiApp);
 
-		// Fetch the current UI mode flags. Used to determine light/dark theme being used.
-		Configuration config = getResources().getConfiguration();
-		if (config != null) {
-			this.lastUIModeFlags = config.uiMode;
-		}
-
 		// If activity is being recreated/restored, then copy last saved intent extras.
 		// This is needed to acquire the Ti.UI.Window proxy ID this activity should be assigned to.
 		if ((this.launchIntent != null) && (savedInstanceState != null)) {
@@ -849,9 +841,8 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		this.requestWindowFeature(Window.FEATURE_ACTIVITY_TRANSITIONS);
 		super.onCreate(savedInstanceState);
 
-		// Fetch app's current night mode setting used to override dark/light theme handling.
-		// In JavaScript, this can be changed via "Ti.UI.overrideUserInterfaceStyle" property.
-		this.lastNightMode = AppCompatDelegate.getDefaultNightMode();
+		// AppCompat can apply the night mode during onCreate(). The initial views will use that configuration.
+		this.handledNightMode = getEffectiveNightMode();
 
 		// If activity is using Google's default ActionBar, then the below will return an ActionBar style handler
 		// intended to be called by onConfigurationChanged() which will resize its title bar and font.
@@ -1399,17 +1390,26 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 			}
 		}
 
-		// Recreate this activity if the OS has switched between light/dark theme.
-		final int NIGHT_MASK = Configuration.UI_MODE_NIGHT_MASK;
-		if ((newConfig.uiMode & NIGHT_MASK) != (this.lastUIModeFlags & NIGHT_MASK)) {
-			this.lastNightMode = AppCompatDelegate.getDefaultNightMode();
-			this.updateActivity();
-		}
-		this.lastUIModeFlags = newConfig.uiMode;
+		reconcileNightMode();
 	}
 
-	private void updateActivity()
+	private int getEffectiveNightMode()
 	{
+		return getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+	}
+
+	private void reconcileNightMode()
+	{
+		int effectiveNightMode = getEffectiveNightMode();
+		if (this.handledNightMode == Configuration.UI_MODE_NIGHT_UNDEFINED
+			|| effectiveNightMode == Configuration.UI_MODE_NIGHT_UNDEFINED
+			|| effectiveNightMode == this.handledNightMode) {
+			return;
+		}
+
+		// Both configuration and night-mode callbacks can report the same change.
+		this.handledNightMode = effectiveNightMode;
+
 		/**
 		 * Set root activity to null to avoid duplication which causes the window
 		 * to lose all it's content when the activity is recreated.
@@ -1429,36 +1429,9 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 	public void applyNightMode()
 	{
-		int mode = AppCompatDelegate.getDefaultNightMode();
-		if (!this.inForeground || (mode == this.lastNightMode)) {
-			return;
+		if (this.inForeground) {
+			reconcileNightMode();
 		}
-		this.lastNightMode = mode;
-
-		// Different mode ids can resolve to the theme already shown, such as FOLLOW_SYSTEM
-		// replacing UNSPECIFIED, or YES while the system is dark. Only recreate on a real change.
-		int nightFlags = resolveNightModeFlags(mode);
-		if ((nightFlags == Configuration.UI_MODE_NIGHT_UNDEFINED)
-			|| (nightFlags != (this.lastUIModeFlags & Configuration.UI_MODE_NIGHT_MASK))) {
-			this.updateActivity();
-		}
-	}
-
-	private int resolveNightModeFlags(int mode)
-	{
-		switch (mode) {
-			case AppCompatDelegate.MODE_NIGHT_YES:
-				return Configuration.UI_MODE_NIGHT_YES;
-			case AppCompatDelegate.MODE_NIGHT_NO:
-				return Configuration.UI_MODE_NIGHT_NO;
-			case AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM:
-			case AppCompatDelegate.MODE_NIGHT_UNSPECIFIED:
-				// Same source AppCompat reads to resolve these two modes.
-				return getApplicationContext().getResources().getConfiguration().uiMode
-					& Configuration.UI_MODE_NIGHT_MASK;
-		}
-		// Time and battery based modes can only be resolved by AppCompat, so treat them as a change.
-		return Configuration.UI_MODE_NIGHT_UNDEFINED;
 	}
 
 	@Override
