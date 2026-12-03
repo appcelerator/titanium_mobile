@@ -50,6 +50,8 @@ static NSMutableDictionary<NSString *, NSString *> *TiCookieStorageSeededValues 
 + (NSString *)keyForCookie:(NSHTTPCookie *)cookie;
 + (BOOL)domain:(NSString *)domain matchesCookieDomain:(NSString *)cookieDomain;
 + (BOOL)removeMatchingCookies:(BOOL (^)(NSHTTPCookie *cookie))predicate;
++ (void)removeSeededValueForKey:(NSString *)key;
++ (BOOL)webViewOwnsHTTPCookie:(NSHTTPCookie *)cookie key:(NSString *)key;
 @end
 
 /**
@@ -115,6 +117,11 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
 + (void)removeMirroredValueForKey:(NSString *)key
 {
   [self removeValueForKey:key inDictionary:&TiCookieStorageMirroredValues];
+}
+
++ (void)removeSeededValueForKey:(NSString *)key
+{
+  [self removeValueForKey:key inDictionary:&TiCookieStorageSeededValues];
 }
 
 + (NSString *)seededValueForKey:(NSString *)key
@@ -606,48 +613,65 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
 
 + (void)syncCookiesForURL:(NSURL *)url
 {
+#ifdef USE_TI_UIWEBVIEW
   if (url == nil) {
     return;
   }
 
   NSArray<NSHTTPCookie *> *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:url];
-  NSMutableArray<NSHTTPCookie *> *cookiesToSeed = [NSMutableArray array];
-
-  for (NSHTTPCookie *cookie in cookies) {
-    NSString *key = [self keyForCookie:cookie];
-    NSString *seededValue = [self seededValueForKey:key];
-
-    if ([seededValue isEqualToString:[cookie value]]) {
-      continue;
-    }
-
-    // Cookies that the web view owns must not be pushed back into it, that
-    // would undo a cookie the website has just deleted. Only do it when the
-    // value changed, so HTTPClient can update a cookie the web view has.
-    NSString *mirroredValue = [self mirroredValueForKey:key];
-    if (mirroredValue != nil) {
-      if ([mirroredValue isEqualToString:[cookie value]]) {
-        continue;
-      }
-      [self removeMirroredValueForKey:key];
-    }
-
-    [cookiesToSeed addObject:cookie];
-  }
-
-  if ([cookiesToSeed count] == 0) {
+  if ([cookies count] == 0) {
     return;
   }
 
-  BOOL success = [self performWebViewOperation:^(void (^complete)(void)) {
-    [self addWebViewCookies:cookiesToSeed complete:complete];
-  }];
+  [self performWebViewOperation:^(void (^complete)(void)) {
+    [[self webViewCookieStore] getAllCookies:^(NSArray<NSHTTPCookie *> *webViewCookies) {
+      NSMutableDictionary<NSString *, NSHTTPCookie *> *webViewCookiesByKey = [NSMutableDictionary dictionaryWithCapacity:[webViewCookies count]];
+      NSMutableArray<NSHTTPCookie *> *cookiesToSeed = [NSMutableArray array];
 
-  if (success) {
-    for (NSHTTPCookie *cookie in cookiesToSeed) {
-      [self setSeededValue:[cookie value] forKey:[self keyForCookie:cookie]];
-    }
-  }
+      for (NSHTTPCookie *webViewCookie in webViewCookies) {
+        [webViewCookiesByKey setObject:webViewCookie forKey:[self keyForCookie:webViewCookie]];
+      }
+
+      for (NSHTTPCookie *cookie in cookies) {
+        NSString *key = [self keyForCookie:cookie];
+        NSHTTPCookie *webViewCookie = [webViewCookiesByKey objectForKey:key];
+
+        // The web view already has the cookie. Adopt it instead of overwriting
+        // it, it is the value the page is using.
+        if (webViewCookie != nil) {
+          if ([[webViewCookie value] isEqualToString:[cookie value]]) {
+            [self setMirroredValue:[cookie value] forKey:key];
+          } else {
+            [self setSeededValue:[cookie value] forKey:key];
+          }
+          continue;
+        }
+
+        // Seeded before and HTTPClient did not change it since.
+        if ([[self seededValueForKey:key] isEqualToString:[cookie value]]) {
+          continue;
+        }
+
+        // Mirrored before and deleted by the website since.
+        if ([[self mirroredValueForKey:key] isEqualToString:[cookie value]]) {
+          continue;
+        }
+
+        [cookiesToSeed addObject:cookie];
+      }
+
+      [self addWebViewCookies:cookiesToSeed
+                     complete:^{
+                       for (NSHTTPCookie *cookie in cookiesToSeed) {
+                         [self setSeededValue:[cookie value] forKey:[self keyForCookie:cookie]];
+                       }
+                       complete();
+                     }];
+    }];
+  }];
+#else
+  (void)url;
+#endif
 }
 
 + (void)syncCookiesFromWebViewForDomain:(NSString *)domain
@@ -670,8 +694,7 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
     [httpCookiesByKey setObject:cookie forKey:[self keyForCookie:cookie]];
   }
 
-  // Remove the cookies that were mirrored from this page before and that the
-  // page has deleted in the meantime.
+  // Remove the cookies the web view owned and that the page has deleted.
   if ([domain length] > 0) {
     for (NSHTTPCookie *cookie in [[[self httpCookies] copy] autorelease]) {
       if (![self domain:domain matchesCookieDomain:[cookie domain]]) {
@@ -679,47 +702,67 @@ static void TiCookieStoragePruneValues(NSMutableDictionary<NSString *, NSString 
       }
 
       NSString *key = [self keyForCookie:cookie];
-      NSString *mirroredValue = [self mirroredValueForKey:key];
-
-      if (mirroredValue == nil || [webViewCookiesByKey objectForKey:key] != nil) {
+      if ([webViewCookiesByKey objectForKey:key] != nil) {
         continue;
       }
-      if (![mirroredValue isEqualToString:[cookie value]]) {
-        // Somebody else changed the cookie, it is not ours anymore.
-        [self removeMirroredValueForKey:key];
+      if (![self webViewOwnsHTTPCookie:cookie key:key]) {
         continue;
       }
 
       [storage deleteCookie:cookie];
       [self removeMirroredValueForKey:key];
+      [self removeSeededValueForKey:key];
     }
   }
 
-  // Mirror the WebView's cookies, so that HTTPClient sends them as well.
+  // Mirror the web view's cookies, so that HTTPClient follows the values the
+  // page is using.
   for (NSHTTPCookie *cookie in webViewCookies) {
     NSString *key = [self keyForCookie:cookie];
     NSHTTPCookie *httpCookie = [httpCookiesByKey objectForKey:key];
-    NSString *mirroredValue = [self mirroredValueForKey:key];
 
-    if (httpCookie != nil) {
-      if (mirroredValue == nil) {
-        // The cookie survived a previous launch. Adopt it when both stores
-        // still agree, so that a deletion by the website is forwarded later on.
-        if ([[httpCookie value] isEqualToString:[cookie value]]) {
-          [self setMirroredValue:[cookie value] forKey:key];
-        }
+    if (httpCookie != nil && ![self webViewOwnsHTTPCookie:httpCookie key:key]) {
+      if ([[httpCookie value] isEqualToString:[cookie value]]) {
+        // Both stores agree, adopt the cookie so a later deletion propagates.
+        [self setMirroredValue:[cookie value] forKey:key];
         continue;
       }
-      if (![mirroredValue isEqualToString:[httpCookie value]]) {
-        // HTTPClient or addHTTPCookie changed the cookie, that value wins.
+      if ([self mirroredValueForKey:key] != nil) {
+        // HTTPClient changed the cookie, it is not ours anymore.
         [self removeMirroredValueForKey:key];
-        continue;
       }
+      continue;
     }
 
     [storage setCookie:cookie];
     [self setMirroredValue:[cookie value] forKey:key];
+    if ([self seededValueForKey:key] != nil) {
+      [self setSeededValue:[cookie value] forKey:key];
+    }
   }
+}
+
+/**
+ * Checks whether the web view owns the given HTTP cookie. A cookie is owned by
+ * the web view when it was mirrored from it, or when it was seeded into it and
+ * HTTPClient has not changed it since.
+ * @param cookie The HTTP cookie.
+ * @param key The key of the cookie.
+ * @return YES if the web view owns the cookie.
+ */
++ (BOOL)webViewOwnsHTTPCookie:(NSHTTPCookie *)cookie key:(NSString *)key
+{
+  NSString *mirroredValue = [self mirroredValueForKey:key];
+  if (mirroredValue != nil && [mirroredValue isEqualToString:[cookie value]]) {
+    return YES;
+  }
+
+  NSString *seededValue = [self seededValueForKey:key];
+  if (seededValue != nil && [seededValue isEqualToString:[cookie value]]) {
+    return YES;
+  }
+
+  return NO;
 }
 
 @end
