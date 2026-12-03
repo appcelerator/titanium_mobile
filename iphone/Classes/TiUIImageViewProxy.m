@@ -202,8 +202,12 @@ USE_VIEW_FOR_CONTENT_HEIGHT
 {
   // cancel a pending request if we have one pending
   if (urlRequest != nil) {
-    [urlRequest cancel];
-    RELEASE_TO_NIL(urlRequest);
+    // Clear the ivar first and keep our reference until cancel returns: cancelling can call back
+    // into this proxy (imageLoadCancelled:/imageLoadFailed:), which must not release it mid-cancel.
+    ImageLoaderRequest *request = urlRequest;
+    urlRequest = nil;
+    [request cancel];
+    [request release];
   }
 }
 
