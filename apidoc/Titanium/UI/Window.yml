@@ -1700,7 +1700,7 @@ properties:
         the status bar text color to a dark color.
     platforms: [android]
     type: Number
-    since: "12.7.0"
+    since: "12.6.2"
 
   - name: windowSoftInputMode
     summary: |

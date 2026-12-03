@@ -410,7 +410,7 @@ properties:
     type: Boolean
     default: false
     platforms: [android]
-    since: {android: "14.0.0"}
+    since: {android: "13.4.0"}
     availability: creation
 
   - name: editButtonTitle
