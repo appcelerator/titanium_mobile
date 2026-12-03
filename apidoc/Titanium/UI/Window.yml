@@ -890,11 +890,19 @@ properties:
     summary: |
         Specifies whether or not the view controller should automatically adjust its scroll view insets.
     description:  |
-        When the value is true, it allows the view controller to adjust its scroll view insets in response
-        to the screen areas consumed by the status bar, navigation bar, toolbar and tab bar.
+        When the value is true, the <Titanium.UI.ScrollView> instances in this window adjust their insets in
+        response to the screen areas consumed by the status bar, navigation bar, toolbar, tab bar and screen
+        edges (safe area). Their content can scroll under these areas but rests inside the safe area, and
+        content that fits the width is laid out within the left/right safe-area insets.
 
-        The default behavior assumes that this is false. Must be specified before **opening** the window.
+        When the value is false, scroll views add no insets. Content can then sit under the bars and screen
+        edges, and the app handles it itself, e.g. using <Titanium.UI.Window.safeAreaPadding>.
+
+        Prior to Titanium SDK 14.1.0, the default was false. Set it to false to keep the previous behavior.
+
+        Must be specified before **opening** the window.
     type: Boolean
+    default: true
     platforms: [iphone, ipad, macos]
     since: {iphone: "3.1.3", ipad: "3.1.3", macos: "9.2.0"}
 

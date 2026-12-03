@@ -150,8 +150,10 @@
     viewProxy = [viewProxy parent];
   }
   if (viewProxy != nil) {
+    // Defaults to true: windows extend into the safe area by default (extendSafeArea), so scroll views keep their
+    // content reachable and inside the safe area unless the app opts out and handles the insets itself.
     id autoAdjust = [(TiProxy *)viewProxy valueForUndefinedKey:@"autoAdjustScrollViewInsets"];
-    if ([TiUtils boolValue:autoAdjust def:NO]) {
+    if ([TiUtils boolValue:autoAdjust def:YES]) {
       [scrollView setContentInsetAdjustmentBehavior:UIScrollViewContentInsetAdjustmentAlways];
     } else {
       [scrollView setContentInsetAdjustmentBehavior:UIScrollViewContentInsetAdjustmentNever];
