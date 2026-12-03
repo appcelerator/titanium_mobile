@@ -34,6 +34,9 @@ excludes:
 properties:
   - name: animated
     summary: Enables smooth progress change animation when changing the value.
+    description: |
+        On Android, this property also controls the wave of a progress bar that uses
+        <Titanium.UI.Android.ProgressBarStyle.WAVY>. If the value is `false`, the wave does not move.
     type: Boolean
     default: true
     since: "10.0.1"
@@ -75,9 +78,21 @@ properties:
 
   - name: style
     summary: Style of the progress bar.
-    description: For iOS, progress bar styles are constants defined in [ProgressBarStyle](Titanium.UI.iOS.ProgressBarStyle).
+    description: |
+        On iOS, progress bar styles are constants defined in [ProgressBarStyle](Titanium.UI.iOS.ProgressBarStyle).
+
+        On Android, progress bar styles are constants defined in [ProgressBarStyle](Titanium.UI.Android.ProgressBarStyle).
     type: Number
-    platforms: [iphone,ipad, macos]
+    since: {android: "14.1.0"}
+
+  - name: styleOptions
+    summary: Configuration for the selected `style`.
+    description: |
+        The progress bar uses this property only if `style` is
+        <Titanium.UI.Android.ProgressBarStyle.WAVY>. Each key is optional.
+    type: ProgressBarStyleOptions
+    platforms: [android]
+    since: "14.1.0"
 
   - name: value
     summary: Current value of the progress bar.
@@ -110,6 +125,25 @@ examples:
         });
         win.add(pb);
         win.open();
+        ```
+
+  - title: Wavy Progress Bar (Android)
+    example: |
+        This example creates a wavy progress bar with a custom wave.
+
+        ``` js
+        const pb = Ti.UI.createProgressBar({
+            width: 250,
+            min: 0,
+            max: 10,
+            value: 5,
+            style: Ti.UI.Android.ProgressBarStyle.WAVY,
+            styleOptions: {
+                amplitude: '4dp',
+                wavelength: '24dp',
+                speed: '8dp'
+            }
+        });
         ```
 
   - title: Alloy XML Markup
@@ -149,3 +183,30 @@ examples:
             style: Titanium.UI.iOS.ProgressBarStyle.PLAIN
         }
         ```
+
+---
+name: ProgressBarStyleOptions
+summary: Configuration for the `style` of a <Titanium.UI.ProgressBar>.
+description: |
+    Pass this object to <Titanium.UI.ProgressBar.styleOptions>.
+    A number uses the default unit of the app. A string can include a unit, for example `'16dp'`.
+platforms: [android]
+since: "14.1.0"
+properties:
+  - name: amplitude
+    summary: Height of the wave from the center line to the peak.
+    type: [Number, String]
+    default: 3dp
+
+  - name: wavelength
+    summary: Distance between two peaks of the wave.
+    type: [Number, String]
+    default: 16dp
+
+  - name: speed
+    summary: Distance that the wave moves in one second.
+    description: |
+        Set the value to `0` to stop the wave. The wave also stops if
+        <Titanium.UI.ProgressBar.animated> is `false`.
+    type: [Number, String]
+    default: 1dp

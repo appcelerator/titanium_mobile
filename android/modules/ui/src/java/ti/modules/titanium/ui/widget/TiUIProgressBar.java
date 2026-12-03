@@ -11,16 +11,27 @@ import android.view.Gravity;
 import android.widget.LinearLayout;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textview.MaterialTextView;
+import java.util.HashMap;
 import org.appcelerator.kroll.KrollDict;
 import org.appcelerator.kroll.KrollProxy;
 import org.appcelerator.titanium.TiC;
+import org.appcelerator.titanium.TiDimension;
 import org.appcelerator.titanium.proxy.TiViewProxy;
 import org.appcelerator.titanium.util.TiConvert;
 import org.appcelerator.titanium.util.TiUIHelper;
 import org.appcelerator.titanium.view.TiUIView;
 
+import ti.modules.titanium.ui.android.ProgressBarStyleModule;
+
 public class TiUIProgressBar extends TiUIView
 {
+	private static final String OPTION_AMPLITUDE = "amplitude";
+	private static final String OPTION_WAVELENGTH = "wavelength";
+	private static final String OPTION_SPEED = "speed";
+	private static final String DEFAULT_AMPLITUDE = "3dp";
+	private static final String DEFAULT_WAVELENGTH = "16dp";
+	private static final String DEFAULT_SPEED = "1dp";
+
 	private MaterialTextView label;
 	private LinearProgressIndicator progress;
 	private LinearLayout view;
@@ -72,6 +83,9 @@ public class TiUIProgressBar extends TiUIView
 		if (d.containsKey(TiC.PROPERTY_TRACK_TINT_COLOR)) {
 			this.progress.setTrackColor(TiConvert.toColor(d, TiC.PROPERTY_TRACK_TINT_COLOR, activity));
 		}
+		if (d.containsKey(TiC.PROPERTY_STYLE)) {
+			handleSetStyle();
+		}
 		updateProgress();
 	}
 
@@ -98,6 +112,9 @@ public class TiUIProgressBar extends TiUIView
 		} else if (key.equals(TiC.PROPERTY_TRACK_TINT_COLOR)) {
 			// TODO: reset to default value when property is null
 			this.progress.setTrackColor(TiConvert.toColor(newValue, proxy.getActivity()));
+		} else if (key.equals(TiC.PROPERTY_STYLE) || key.equals(TiC.PROPERTY_STYLE_OPTIONS)
+			|| key.equals(TiC.PROPERTY_ANIMATED)) {
+			handleSetStyle();
 		}
 	}
 
@@ -151,5 +168,43 @@ public class TiUIProgressBar extends TiUIView
 	protected void handleSetMessageColor(int color)
 	{
 		label.setTextColor(color);
+	}
+
+	private void handleSetStyle()
+	{
+		int style = TiConvert.toInt(proxy.getProperty(TiC.PROPERTY_STYLE), ProgressBarStyleModule.DEFAULT);
+
+		if (style == ProgressBarStyleModule.WAVY) {
+			boolean isAnimated = TiConvert.toBoolean(proxy.getProperty(TiC.PROPERTY_ANIMATED), true);
+			Object options = proxy.getProperty(TiC.PROPERTY_STYLE_OPTIONS);
+
+			progress.setWaveAmplitude(getOptionAsPixels(options, OPTION_AMPLITUDE, DEFAULT_AMPLITUDE));
+			progress.setWavelength(getOptionAsPixels(options, OPTION_WAVELENGTH, DEFAULT_WAVELENGTH));
+			progress.setWaveSpeed(isAnimated ? getOptionAsPixels(options, OPTION_SPEED, DEFAULT_SPEED) : 0);
+		} else {
+			progress.setWaveAmplitude(0);
+			progress.setWavelength(0);
+			progress.setWaveSpeed(0);
+		}
+	}
+
+	/**
+	 * Reads a dimension from the "styleOptions" dictionary.
+	 * @param options The value of the "styleOptions" property. Can be null.
+	 * @param key The key to read from the dictionary.
+	 * @param defaultValue The dimension to use if the dictionary does not have the key.
+	 * @return The dimension in pixels.
+	 */
+	private int getOptionAsPixels(Object options, String key, String defaultValue)
+	{
+		Object value = null;
+		if (options instanceof HashMap) {
+			value = ((HashMap<?, ?>) options).get(key);
+		}
+		TiDimension dimension = TiConvert.toTiDimension(value, TiDimension.TYPE_WIDTH);
+		if (dimension == null) {
+			dimension = TiConvert.toTiDimension(defaultValue, TiDimension.TYPE_WIDTH);
+		}
+		return dimension.getAsPixels(view);
 	}
 }

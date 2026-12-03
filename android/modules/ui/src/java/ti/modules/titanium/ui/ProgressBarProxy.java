@@ -25,6 +25,8 @@ import ti.modules.titanium.ui.widget.TiUIProgressBar;
 		TiC.PROPERTY_COLOR,
 		TiC.PROPERTY_TINT_COLOR,
 		TiC.PROPERTY_TRACK_TINT_COLOR,
+		TiC.PROPERTY_STYLE,
+		TiC.PROPERTY_STYLE_OPTIONS,
 	})
 public class ProgressBarProxy extends TiViewProxy
 {
