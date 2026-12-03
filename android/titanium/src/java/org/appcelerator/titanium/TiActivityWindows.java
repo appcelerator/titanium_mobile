@@ -214,22 +214,6 @@ public final class TiActivityWindows
 	}
 
 	/**
-	 * Removes the given window from the pending re-host collection.
-	 * @param window Window to remove. Can be null.
-	 */
-	public static void removePendingRehost(TiActivityWindow window)
-	{
-		if (window != null) {
-			for (HashMap.Entry<Integer, TiActivityWindow> nextEntry : windowMap.entrySet()) {
-				if ((nextEntry != null) && (nextEntry.getValue() == window)) {
-					removePendingRehost(nextEntry.getKey());
-					break;
-				}
-			}
-		}
-	}
-
-	/**
 	 * Removes the given window ID from the pending re-host collection.
 	 * @param windowId ID of the window to remove.
 	 */
@@ -321,8 +305,9 @@ public final class TiActivityWindows
 			if (window instanceof TiWindowProxy windowProxy) {
 				windowProxy.cancelPendingRehost();
 			}
-			runAfterRehostRunnablesIfDone();
-			return false;
+
+			// Continue with the next window. Nothing else triggers it while the root stays resumed.
+			return rehostNextPendingWindow(activity);
 		}
 	}
 
