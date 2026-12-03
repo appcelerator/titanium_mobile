@@ -34,6 +34,7 @@ public:
 	static jclass findClass(const char *className);
 
 	static jmethodID getMethodID(jclass javaClass, const char *methodName, const char *signature, bool isStatic = false);
+	static bool isHandlingException();
 	static jfieldID getFieldID(jclass javaClass, const char *fieldName, const char *signature);
 
 	/**
@@ -157,6 +158,8 @@ public:
 	// KrollRuntime
 	static jint krollRuntimeDontIntercept;
 	static jmethodID krollRuntimeDispatchExceptionMethod;
+	static jmethodID krollRuntimeDispatchRejectionMethod;
+	static jmethodID krollRuntimeIsHandlingExceptionMethod;
 
 	static jmethodID krollInvocationInitMethod;
 	static jmethodID krollExceptionInitMethod;

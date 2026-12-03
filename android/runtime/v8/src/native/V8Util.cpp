@@ -6,10 +6,12 @@
  */
 #include <cstring>
 #include <sstream>
+#include <vector>
 
 #include "V8Util.h"
 #include "JNIUtil.h"
 #include "TypeConverter.h"
+#include "V8Runtime.h"
 
 namespace titanium {
 using namespace v8;
@@ -160,13 +162,299 @@ void V8Util::reportException(Isolate* isolate, TryCatch &tryCatch, bool showLine
 	LOGE(EXC_TAG, *error);
 }
 
-void V8Util::openJSErrorDialog(Isolate* isolate, TryCatch &tryCatch)
+namespace {
+
+struct PendingRejection {
+	v8::Global<v8::Promise> promise;
+	v8::Global<v8::Value> reason;
+	v8::Global<v8::Message> message;
+};
+
+std::vector<PendingRejection> pendingRejections;
+bool reportingRejections = false;
+
+// Converts the given value to a string without ever leaving an exception pending
+// in the isolate (e.g. a thrown Symbol or a user-defined toString() that throws).
+Local<Value> toSafeString(Isolate* isolate, Local<Context> context, Local<Value> value, Local<Value> fallback)
 {
-	JNIEnv *env = JNIUtil::getJNIEnv();
-	if (!env) {
+	if (!value.IsEmpty()) {
+		if (value->IsString()) {
+			return value;
+		}
+
+		TryCatch tryCatch(isolate);
+		Local<String> string;
+		if (value->ToString(context).ToLocal(&string)) {
+			return string;
+		}
+	}
+
+	return fallback;
+}
+
+// Obtains the JavaScript and Java stack traces of the given exception. Falls back
+// to the message's captured stack trace when the value has no "stack" property.
+void getExceptionStacks(Isolate* isolate, Local<Context> context, Local<Value> exception, Local<Message> message,
+	bool useCurrentStackTrace, Local<Value> &jsStack, Local<Value> &javaStack)
+{
+	jsStack = Undefined(isolate);
+	javaStack = Undefined(isolate);
+
+	if (!exception.IsEmpty() && exception->IsObject()) {
+		Local<Object> error = exception.As<Object>();
+		Local<Value> value;
+
+		// Accessing these properties may run user code (e.g. a throwing getter),
+		// so keep a TryCatch around each access.
+		{
+			TryCatch tryCatch(isolate);
+			if (error->Get(context, STRING_NEW(isolate, "stack")).ToLocal(&value) && !value->IsNullOrUndefined()) {
+				jsStack = toSafeString(isolate, context, value, Undefined(isolate));
+			}
+		}
+		{
+			TryCatch tryCatch(isolate);
+			if (error->Get(context, STRING_NEW(isolate, "nativeStack")).ToLocal(&value) && !value->IsNullOrUndefined()) {
+				javaStack = toSafeString(isolate, context, value, Undefined(isolate));
+			}
+		}
+	}
+
+	if (jsStack->IsNullOrUndefined()) {
+		Local<StackTrace> frames;
+		if (!message.IsEmpty()) {
+			frames = message->GetStackTrace();
+		}
+		if ((frames.IsEmpty() || !frames->GetFrameCount()) && useCurrentStackTrace) {
+			frames = StackTrace::CurrentStackTrace(isolate, MAX_STACK);
+		}
+		if (!frames.IsEmpty() && frames->GetFrameCount() > 0) {
+			std::string stackString = V8Util::stackTraceString(isolate, frames);
+			if (!stackString.empty()) {
+				jsStack = String::NewFromUtf8(isolate, stackString.c_str(), v8::NewStringType::kNormal).ToLocalChecked();
+			}
+		}
+	}
+}
+
+// Forwards an exception to the Java error handler.
+void dispatchExceptionToJava(Isolate* isolate, jmethodID dispatchMethod, const char* titleText,
+	Local<Value> messageText, Local<Value> resourceName, int line, Local<Value> sourceLine,
+	int column, Local<Value> jsStack, Local<Value> javaStack)
+{
+	JNIEnv* env = JNIUtil::getJNIEnv();
+	if (env == nullptr) {
 		return;
 	}
 
+	jstring title = env->NewStringUTF(titleText);
+	jstring errorMessage = TypeConverter::jsValueToJavaString(isolate, env, messageText);
+	jstring resourceNameString = TypeConverter::jsValueToJavaString(isolate, env, resourceName);
+	jstring sourceLineString = TypeConverter::jsValueToJavaString(isolate, env, sourceLine);
+	jstring jsStackString = TypeConverter::jsValueToJavaString(isolate, env, jsStack);
+	jstring javaStackString = TypeConverter::jsValueToJavaString(isolate, env, javaStack);
+
+	env->CallStaticVoidMethod(
+		JNIUtil::krollRuntimeClass,
+		dispatchMethod,
+		title,
+		errorMessage,
+		resourceNameString,
+		line,
+		sourceLineString,
+		column,
+		jsStackString,
+		javaStackString);
+
+	// Never leave a pending Java exception behind in the JNI environment.
+	if (env->ExceptionCheck()) {
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+
+	env->DeleteLocalRef(title);
+	env->DeleteLocalRef(errorMessage);
+	env->DeleteLocalRef(resourceNameString);
+	env->DeleteLocalRef(sourceLineString);
+	env->DeleteLocalRef(jsStackString);
+	env->DeleteLocalRef(javaStackString);
+}
+
+void reportPendingRejection(Isolate* isolate, Local<Context> context, Local<Value> reason, Local<Message> message)
+{
+	Local<Value> messageText;
+	Local<Value> resourceName;
+	Local<Value> sourceLine = Null(isolate);
+	int line = -1;
+	int column = -1;
+
+	if (!message.IsEmpty()) {
+		messageText = message->Get();
+		resourceName = message->GetScriptResourceName();
+		line = message->GetLineNumber(context).FromMaybe(-1);
+		column = message->GetEndColumn(context).FromMaybe(-1);
+
+		Local<String> messageSourceLine;
+		if (message->GetSourceLine(context).ToLocal(&messageSourceLine)) {
+			sourceLine = messageSourceLine;
+		}
+	}
+
+	// TiExceptionHandler computes "column - 1" spaces for its caret marker, so a
+	// negative column would make it throw a NegativeArraySizeException.
+	if (column < 1) {
+		column = 1;
+	}
+
+	messageText = toSafeString(isolate, context, messageText,
+		STRING_NEW(isolate, "Unhandled promise rejection"));
+	resourceName = toSafeString(isolate, context, resourceName, Undefined(isolate));
+
+	Local<Value> jsStack;
+	Local<Value> javaStack;
+	getExceptionStacks(isolate, context, reason, message, false, jsStack, javaStack);
+
+	String::Utf8Value utf8Message(isolate, messageText);
+	LOGE(TAG, "%s", (*utf8Message != nullptr) ? *utf8Message : "");
+	if (!resourceName->IsNullOrUndefined()) {
+		String::Utf8Value utf8ResourceName(isolate, resourceName);
+		String::Utf8Value utf8SourceLine(isolate, sourceLine);
+		LOGE(TAG, "%s @ %d >>> %s",
+			(*utf8ResourceName != nullptr) ? *utf8ResourceName : "",
+			line,
+			(*utf8SourceLine != nullptr) ? *utf8SourceLine : "");
+	}
+
+	dispatchExceptionToJava(isolate, JNIUtil::krollRuntimeDispatchRejectionMethod, "Rejected Promise",
+		messageText, resourceName, line, sourceLine, column, jsStack, javaStack);
+}
+
+} // namespace
+
+void V8Util::reportRejection(v8::PromiseRejectMessage data)
+{
+	Isolate* isolate = Isolate::GetCurrent();
+	if (isolate == nullptr) {
+		return;
+	}
+
+	// Rejections created while reporting (for example by an application's
+	// "uncaughtException" listener) must not be fed back into the reporter,
+	// otherwise a listener that rejects would cause an endless report loop.
+	if (reportingRejections) {
+		LOGD(EXC_TAG, "Promise rejection ignored while reporting another rejection");
+		return;
+	}
+
+	HandleScope scope(isolate);
+	Local<Promise> promise = data.GetPromise();
+	if (promise.IsEmpty()) {
+		return;
+	}
+
+	switch (data.GetEvent()) {
+		case v8::kPromiseRejectWithNoHandler: {
+			// A rejection created while an "uncaughtException" event is being
+			// handled (e.g. by the listener itself) must be ignored, otherwise a
+			// listener that rejects would recurse forever.
+			if (JNIUtil::isHandlingException()) {
+				LOGD(EXC_TAG, "Promise rejection ignored while dispatching uncaughtException");
+				return;
+			}
+
+			Local<Value> reason = data.GetValue();
+			if (reason.IsEmpty()) {
+				return;
+			}
+
+			// Capture a message here, while the rejection stack is still current.
+			// Error objects carry their own stack and are handled at report time.
+			Local<Message> message;
+			if (!reason->IsNullOrUndefined() && !reason->IsNativeError()) {
+				message = Exception::CreateMessage(isolate, reason);
+			}
+
+			pendingRejections.emplace_back();
+			PendingRejection& rejection = pendingRejections.back();
+			rejection.promise.Reset(isolate, promise);
+			rejection.reason.Reset(isolate, reason);
+			if (!message.IsEmpty()) {
+				rejection.message.Reset(isolate, message);
+			}
+			return;
+		}
+
+		case v8::kPromiseHandlerAddedAfterReject: {
+			// The rejection is no longer unhandled, so it must not be reported.
+			for (auto it = pendingRejections.begin(); it != pendingRejections.end(); ++it) {
+				Local<Promise> tracked = it->promise.Get(isolate);
+				if (!tracked.IsEmpty() && tracked->StrictEquals(promise)) {
+					pendingRejections.erase(it);
+					return;
+				}
+			}
+			return;
+		}
+
+		default:
+			// kPromiseRejectAfterResolved / kPromiseResolveAfterResolved report
+			// attempts to settle an already settled promise. They are not
+			// unhandled rejections and are ignored.
+			return;
+	}
+}
+
+void V8Util::onMicrotasksCompleted(Isolate* isolate, void*)
+{
+	if (pendingRejections.empty() || reportingRejections) {
+		return;
+	}
+
+	HandleScope scope(isolate);
+	Local<Context> context = isolate->GetCurrentContext();
+	if (context.IsEmpty() && V8Runtime::v8_isolate != nullptr) {
+		context = V8Runtime::GlobalContext();
+	}
+	if (context.IsEmpty()) {
+		// The runtime is being torn down; keep the entries around for a later flush.
+		return;
+	}
+	// The string conversions below read the current context of the isolate.
+	Context::Scope contextScope(context);
+
+	// Report once the microtask queue has drained and .catch() handlers had a
+	// chance to attach.
+	reportingRejections = true;
+
+	std::vector<PendingRejection> rejections;
+	rejections.swap(pendingRejections);
+
+	for (PendingRejection& rejection : rejections) {
+		Local<Promise> promise = rejection.promise.Get(isolate);
+		Local<Value> reason = rejection.reason.Get(isolate);
+
+		// A handler may have been attached while the previous rejections were
+		// being reported, after the list above was swapped.
+		if (promise.IsEmpty() || promise->HasHandler() || reason.IsEmpty()) {
+			continue;
+		}
+
+		Local<Message> message;
+		if (!rejection.message.IsEmpty()) {
+			message = rejection.message.Get(isolate);
+		} else if (reason->IsNativeError()) {
+			TryCatch tryCatch(isolate);
+			message = Exception::CreateMessage(isolate, reason);
+		}
+
+		reportPendingRejection(isolate, context, reason, message);
+	}
+
+	reportingRejections = false;
+}
+
+void V8Util::openJSErrorDialog(Isolate* isolate, TryCatch &tryCatch)
+{
 	HandleScope scope(isolate);
 
 	Local<Context> context = isolate->GetCurrentContext();
@@ -175,51 +463,16 @@ void V8Util::openJSErrorDialog(Isolate* isolate, TryCatch &tryCatch)
 
 	Local<Value> jsStack;
 	Local<Value> javaStack;
+	getExceptionStacks(isolate, context, exception, message, true, jsStack, javaStack);
 
-	// obtain JavaScript and Java stack traces
-	if (exception->IsObject()) {
-		Local<Object> error = exception.As<Object>();
-		jsStack = error->Get(context, STRING_NEW(isolate, "stack")).FromMaybe(Undefined(isolate).As<Value>());
-		javaStack = error->Get(context, STRING_NEW(isolate, "nativeStack")).FromMaybe(Undefined(isolate).As<Value>());
-	}
-
-	// JavaScript stack trace not provided? obtain current JavaScript stack trace
-	if (jsStack.IsEmpty() || jsStack->IsNullOrUndefined()) {
-		Local<StackTrace> frames = message->GetStackTrace();
-		if (frames.IsEmpty() || !frames->GetFrameCount()) {
-			frames = StackTrace::CurrentStackTrace(isolate, MAX_STACK);
-		}
-		if (!frames.IsEmpty()) {
-			std::string stackString = V8Util::stackTraceString(isolate, frames);
-			if (!stackString.empty()) {
-				jsStack = String::NewFromUtf8(isolate, stackString.c_str(), v8::NewStringType::kNormal).ToLocalChecked().As<Value>();
-			}
-		}
-	}
-
-	jstring title = env->NewStringUTF("Runtime Error");
-	jstring errorMessage = TypeConverter::jsValueToJavaString(isolate, env, message->Get());
-	jstring resourceName = TypeConverter::jsValueToJavaString(isolate, env, message->GetScriptResourceName());
-	jstring sourceLine = TypeConverter::jsValueToJavaString(isolate, env, message->GetSourceLine(context).FromMaybe(Null(isolate).As<Value>()));
-	jstring jsStackString = TypeConverter::jsValueToJavaString(isolate, env, jsStack);
-	jstring javaStackString = TypeConverter::jsValueToJavaString(isolate, env, javaStack);
-	env->CallStaticVoidMethod(
-		JNIUtil::krollRuntimeClass,
-		JNIUtil::krollRuntimeDispatchExceptionMethod,
-		title,
-		errorMessage,
-		resourceName,
+	dispatchExceptionToJava(isolate, JNIUtil::krollRuntimeDispatchExceptionMethod, "Runtime Error",
+		message->Get(),
+		message->GetScriptResourceName(),
 		message->GetLineNumber(context).FromMaybe(-1),
-		sourceLine,
+		message->GetSourceLine(context).FromMaybe(Null(isolate).As<Value>()),
 		message->GetEndColumn(context).FromMaybe(-1),
-		jsStackString,
-		javaStackString);
-	env->DeleteLocalRef(title);
-	env->DeleteLocalRef(errorMessage);
-	env->DeleteLocalRef(resourceName);
-	env->DeleteLocalRef(sourceLine);
-	env->DeleteLocalRef(jsStackString);
-	env->DeleteLocalRef(javaStackString);
+		jsStack,
+		javaStack);
 }
 
 static int uncaughtExceptionCounter = 0;
@@ -298,6 +551,9 @@ bool V8Util::isNaN(Isolate* isolate, Local<Value> value)
 
 void V8Util::dispose()
 {
+	pendingRejections.clear();
+	reportingRejections = false;
+
 	isNaNFunction.Reset();
 }
 

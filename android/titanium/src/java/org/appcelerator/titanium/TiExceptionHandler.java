@@ -11,6 +11,7 @@ import java.util.LinkedList;
 
 import org.appcelerator.kroll.KrollDict;
 import org.appcelerator.kroll.KrollExceptionHandler;
+import org.appcelerator.kroll.KrollRuntime;
 import org.appcelerator.kroll.common.AsyncResult;
 import org.appcelerator.kroll.common.CurrentActivityListener;
 import org.appcelerator.kroll.common.Log;
@@ -23,6 +24,7 @@ import android.content.DialogInterface.OnClickListener;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.os.Process;
 import android.text.InputType;
@@ -158,12 +160,35 @@ public class TiExceptionHandler implements Handler.Callback, KrollExceptionHandl
 			return;
 		}
 
+		final KrollDict dict = getErrorDict(error);
+
+		// Promise rejections are only logged and reported via the event, without a dialog.
+		// They do not need an activity, so a rejection in a background service is reported too.
+		if (!error.showDialog) {
+			// The event is posted to the runtime handler, so keep the "handling" count
+			// raised until that message has been processed. Rejections created by the
+			// listener itself are then ignored instead of being reported again.
+			KrollRuntime.setHandlingException(true);
+			try {
+				tiApp.fireAppEvent("uncaughtException", dict);
+			} finally {
+				new Handler(Looper.getMainLooper()).post(new Runnable() {
+					@Override
+					public void run()
+					{
+						KrollRuntime.setHandlingException(false);
+					}
+				});
+			}
+			Log.e(TAG, getError(dict));
+			return;
+		}
+
 		final Activity activity = tiApp.getRootOrCurrentActivity();
 		if (activity == null || activity.isFinishing()) {
 			return;
 		}
 
-		final KrollDict dict = getErrorDict(error);
 		tiApp.fireAppEvent("uncaughtException", dict);
 		Log.e(TAG, getError(dict));
 
@@ -303,6 +328,25 @@ public class TiExceptionHandler implements Handler.Callback, KrollExceptionHandl
 	 */
 	public void handleException(ExceptionMessage error)
 	{
+		handleException(error, true);
+	}
+
+	/**
+	 * Handles an unhandled promise rejection by logging it and firing the
+	 * "uncaughtException" event, without opening an error dialog. Ignored promise
+	 * rejections are common in third-party code, and a dialog for every one of
+	 * them would make the development experience unusable.
+	 * @param error An error message containing line number, error title, message, etc
+	 */
+	@Override
+	public void handleRejection(ExceptionMessage error)
+	{
+		handleException(error, false);
+	}
+
+	private void handleException(ExceptionMessage error, boolean showDialog)
+	{
+		error.showDialog = showDialog;
 		openErrorDialog(error);
 	}
 }
