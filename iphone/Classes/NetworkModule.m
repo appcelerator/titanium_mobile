@@ -8,6 +8,7 @@
 
 #import "NetworkModule.h"
 #import "Reachability.h"
+#import "TiCookieStorage.h"
 #import "TiNetworkCookieProxy.h"
 #import "TiNetworkSocketProxy.h"
 #import <TitaniumKit/TiApp.h>
@@ -333,92 +334,67 @@ MAKE_SYSTEM_NUMBER(PROGRESS_UNKNOWN, NUMINT(-1));
 - (NSArray *)getHTTPCookiesForDomain:(id)args
 {
   ENSURE_SINGLE_ARG(args, NSString);
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-  NSMutableArray *allCookies = [NSMutableArray array];
-  for (NSHTTPCookie *cookie in [storage cookies]) {
-    if ([[cookie domain] isEqualToString:args]) {
-      [allCookies addObject:cookie];
-    }
-  }
-  NSMutableArray *returnArray = [NSMutableArray array];
-  for (NSHTTPCookie *cookie in allCookies) {
-    [returnArray addObject:[[[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:[self evaluationContext]] autorelease]];
-  }
-  return returnArray;
+
+  return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage cookiesForDomain:args]
+                                     pageContext:[self evaluationContext]];
 }
 
 - (void)addHTTPCookie:(id)args;
 {
   ENSURE_SINGLE_ARG(args, TiNetworkCookieProxy);
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+
   NSHTTPCookie *cookie = [args newCookie];
   if (cookie != nil) {
-    [storage setCookie:cookie];
+    [TiCookieStorage addCookie:cookie];
   }
   RELEASE_TO_NIL(cookie);
 }
 
 - (NSArray *)getHTTPCookies:(id)args
 {
+  ENSURE_ARRAY(args);
+
   NSString *domain = [TiUtils stringValue:[args objectAtIndex:0]];
-  NSString *path = [TiUtils stringValue:[args objectAtIndex:1]];
-  NSString *name = [TiUtils stringValue:[args objectAtIndex:2]];
-  if (path == nil || [path isEqual:@""]) {
+  NSString *path = [args count] > 1 ? [TiUtils stringValue:[args objectAtIndex:1]] : nil;
+  NSString *name = [args count] > 2 ? [TiUtils stringValue:[args objectAtIndex:2]] : nil;
+  if (path == nil || [path length] == 0) {
     path = @"/";
   }
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
 
-  NSArray *allCookies = [storage cookies];
-  NSMutableArray *returnArray = [NSMutableArray array];
-  for (NSHTTPCookie *cookie in allCookies) {
-    if ([[cookie domain] isEqualToString:domain] &&
-        [[cookie path] isEqualToString:path] && ([[cookie name] isEqualToString:name] || name == nil)) {
-      TiNetworkCookieProxy *tempCookieProxy = [[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:[self evaluationContext]];
-      [returnArray addObject:tempCookieProxy];
-      RELEASE_TO_NIL(tempCookieProxy);
-    }
-  }
-  return returnArray;
+  return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage cookiesForDomain:domain path:path name:name]
+                                     pageContext:[self evaluationContext]];
 }
 
 - (void)removeAllHTTPCookies:(id)args
 {
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-  while ([[storage cookies] count] > 0) {
-    [storage deleteCookie:[[storage cookies] objectAtIndex:0]];
-  }
+  [TiCookieStorage removeAllCookies];
 }
 
 - (void)removeHTTPCookie:(id)args
 {
-  NSArray *cookies = [self getHTTPCookies:args];
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-  for (TiNetworkCookieProxy *cookie in cookies) {
-    NSHTTPCookie *tempCookie = [cookie newCookie];
-    [storage deleteCookie:tempCookie];
-    RELEASE_TO_NIL(tempCookie);
+  ENSURE_ARRAY(args);
+
+  NSString *domain = [TiUtils stringValue:[args objectAtIndex:0]];
+  NSString *path = [args count] > 1 ? [TiUtils stringValue:[args objectAtIndex:1]] : nil;
+  NSString *name = [args count] > 2 ? [TiUtils stringValue:[args objectAtIndex:2]] : nil;
+  if (path == nil || [path length] == 0) {
+    path = @"/";
   }
+
+  [TiCookieStorage removeCookieForDomain:domain path:path name:name];
 }
 
 - (void)removeHTTPCookiesForDomain:(id)args
 {
-  NSArray *cookies = [self getHTTPCookiesForDomain:args];
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-  for (TiNetworkCookieProxy *cookie in cookies) {
-    NSHTTPCookie *tempCookie = [cookie newCookie];
-    [storage deleteCookie:tempCookie];
-    RELEASE_TO_NIL(tempCookie);
-  }
+  ENSURE_SINGLE_ARG(args, NSString);
+
+  [TiCookieStorage removeCookiesForDomain:args];
 }
 
 - (NSArray *)allHTTPCookies
 {
-  NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
-  NSMutableArray *array = [NSMutableArray array];
-  for (NSHTTPCookie *cookie in [storage cookies]) {
-    [array addObject:[[[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:[self evaluationContext]] autorelease]];
-  }
-  return array;
+  return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage allCookies]
+                                     pageContext:[self evaluationContext]];
 }
 
 + (NSOperationQueue *)operationQueue;

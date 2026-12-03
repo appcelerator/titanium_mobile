@@ -155,6 +155,12 @@ description: |
     <Titanium.Network.removeHTTPCookie>, <Titanium.Network.removeHTTPCookiesForDomain>, <Titanium.Network.removeAllHTTPCookies>,
     <Titanium.Network.removeSystemCookie>, <Titanium.Network.removeAllSystemCookies>.
 
+    On iOS, the web view stores its cookies with WebKit. The <Titanium.Network> cookie methods
+    <Titanium.Network.addHTTPCookie>, <Titanium.Network.getHTTPCookies>, <Titanium.Network.getHTTPCookiesForDomain>,
+    <Titanium.Network.removeHTTPCookie>, <Titanium.Network.removeHTTPCookiesForDomain> and
+    <Titanium.Network.removeAllHTTPCookies> read and modify the cookies of the web view as well as the ones of
+    <Titanium.Network.HTTPClient>. A cookie removed through them is no longer sent by either of them.
+
     **WKWebView**
 
     With Titanium SDK 8.0.0, we now use WKWebView to implement Ti.UI.WebView (as Apple has deprecated UIWebView).
@@ -473,7 +479,7 @@ methods:
     parameters:
       - name: handlerName
         summary: |
-            The name of the message handler, other than the reserved '_Ti_', or '_Ti_Cookie_'.
+            The name of the message handler, other than the reserved '_Ti_'.
         type: String
 
   - name: removeScriptMessageHandler

@@ -14,4 +14,12 @@
 @property (nonatomic) BOOL isHTTPOnly;
 - (id)initWithCookie:(NSHTTPCookie *)cookie andPageContext:(id<TiEvaluator>)context;
 - (NSHTTPCookie *)newCookie;
+
+/**
+ * Creates a cookie proxy for each of the given cookies.
+ * @param cookies The cookies to wrap.
+ * @param context The evaluation context of the proxies.
+ * @return The cookie proxies.
+ */
++ (NSArray *)proxiesForCookies:(NSArray<NSHTTPCookie *> *)cookies pageContext:(id<TiEvaluator>)context;
 @end

@@ -11,6 +11,7 @@
 @import TitaniumKit.TiUtils;
 
 #import "TiUIWebViewProxy.h"
+#import "TiCookieStorage.h"
 #import "TiNetworkCookieProxy.h"
 #import "TiUIWebView.h"
 
@@ -661,13 +662,10 @@ static NSArray *webViewKeySequence;
 
 #pragma mark Cookies
 
-// This whole cookie code is not getting used. Reason is -
-// 1. If we use this, parity can not be managed for cookies
-// 2. WKHTTPCookieStore, which manages cookie in WKWebView, is supported in iOS 11+
-// 3. We are using following to implement cookies-
-//  https://stackoverflow.com/questions/26573137
-//  https://github.com/haifengkao/YWebView
-// TODO: If we can make parity using WKHTTPCookieStore, we should start using WKHTTPCookieStore APIs
+// The WebView proxy cookie methods are kept for backwards compatibility. They
+// operate on the same cookie storage as the Titanium.Network cookie methods, so
+// that cookies are managed consistently and the WebView and HTTPClient always
+// agree on them.
 
 - (id<TiEvaluator>)evaluationContext
 {
@@ -682,119 +680,66 @@ static NSArray *webViewKeySequence;
 {
   ENSURE_SINGLE_ARG(args, NSString);
 
-  __block NSMutableArray *returnArray = [NSMutableArray array];
-  __block BOOL finishedEvaluation = NO;
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-  [storage getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
-    NSMutableArray *allCookies = [NSMutableArray array];
-    for (NSHTTPCookie *cookie in cookies) {
-      if ([[cookie domain] isEqualToString:args]) {
-        [allCookies addObject:cookie];
-      }
-    }
-    for (NSHTTPCookie *cookie in allCookies) {
-      [returnArray addObject:[[[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:[self evaluationContext]] autorelease]];
-    }
-    finishedEvaluation = YES;
-  }];
-  while (!finishedEvaluation) {
-    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];
-  }
-  return returnArray;
+  return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage cookiesForDomain:args]
+                                     pageContext:[self evaluationContext]];
 }
 
 - (void)addHTTPCookie:(id)args
 {
   ENSURE_SINGLE_ARG(args, TiNetworkCookieProxy);
 
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-
   NSHTTPCookie *cookie = [args newCookie];
   if (cookie != nil) {
-    [storage setCookie:cookie completionHandler:nil];
+    [TiCookieStorage addCookie:cookie];
   }
   RELEASE_TO_NIL(cookie);
 }
 
 - (NSArray *)getHTTPCookies:(id)args
 {
+  ENSURE_ARRAY(args);
+
   NSString *domain = [TiUtils stringValue:[args objectAtIndex:0]];
-  NSString *path = [TiUtils stringValue:[args objectAtIndex:1]];
-  NSString *name = [TiUtils stringValue:[args objectAtIndex:2]];
-  if (path == nil || [path isEqual:@""]) {
+  NSString *path = [args count] > 1 ? [TiUtils stringValue:[args objectAtIndex:1]] : nil;
+  NSString *name = [args count] > 2 ? [TiUtils stringValue:[args objectAtIndex:2]] : nil;
+  if (path == nil || [path length] == 0) {
     path = @"/";
   }
 
-  __block NSMutableArray *returnArray = [NSMutableArray array];
-  __block BOOL finishedEvaluation = NO;
-
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-
-  [storage getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
-    for (NSHTTPCookie *cookie in cookies) {
-      if ([[cookie domain] isEqualToString:domain] &&
-          [[cookie path] isEqualToString:path] && ([[cookie name] isEqualToString:name] || name == nil)) {
-        TiNetworkCookieProxy *tempCookieProxy = [[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:[self evaluationContext]];
-        [returnArray addObject:tempCookieProxy];
-        RELEASE_TO_NIL(tempCookieProxy);
-      }
-    }
-    finishedEvaluation = YES;
-  }];
-  while (!finishedEvaluation) {
-    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];
-  }
-  return returnArray;
+  return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage cookiesForDomain:domain path:path name:name]
+                                     pageContext:[self evaluationContext]];
 }
 
 - (void)removeAllHTTPCookies:(id)args
 {
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-  [storage getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
-    for (NSHTTPCookie *cookie in cookies) {
-      [storage deleteCookie:cookie completionHandler:nil];
-    }
-  }];
+  [TiCookieStorage removeAllCookies];
 }
 
 - (void)removeHTTPCookie:(id)args
 {
-  NSArray *cookies = [self getHTTPCookies:args];
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-  for (TiNetworkCookieProxy *cookie in cookies) {
-    NSHTTPCookie *tempCookie = [cookie newCookie];
-    [storage deleteCookie:tempCookie completionHandler:nil];
-    RELEASE_TO_NIL(tempCookie);
+  ENSURE_ARRAY(args);
+
+  NSString *domain = [TiUtils stringValue:[args objectAtIndex:0]];
+  NSString *path = [args count] > 1 ? [TiUtils stringValue:[args objectAtIndex:1]] : nil;
+  NSString *name = [args count] > 2 ? [TiUtils stringValue:[args objectAtIndex:2]] : nil;
+  if (path == nil || [path length] == 0) {
+    path = @"/";
   }
+
+  [TiCookieStorage removeCookieForDomain:domain path:path name:name];
 }
 
 - (void)removeHTTPCookiesForDomain:(id)args
 {
-  NSArray *cookies = [self getHTTPCookiesForDomain:args];
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-  for (TiNetworkCookieProxy *cookie in cookies) {
-    NSHTTPCookie *tempCookie = [cookie newCookie];
-    [storage deleteCookie:tempCookie completionHandler:nil];
-    RELEASE_TO_NIL(tempCookie);
-  }
+  ENSURE_SINGLE_ARG(args, NSString);
+
+  [TiCookieStorage removeCookiesForDomain:args];
 }
 
 - (NSArray *)allHTTPCookies
 {
-  __block NSMutableArray *returnArray = [NSMutableArray array];
-  __block BOOL finishedEvaluation = NO;
-
-  WKHTTPCookieStore *storage = [[[[(TiUIWebView *)[self view] webView] configuration] websiteDataStore] httpCookieStore];
-  [storage getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
-    for (NSHTTPCookie *cookie in cookies) {
-      [returnArray addObject:[[[TiNetworkCookieProxy alloc] initWithCookie:cookie andPageContext:[self evaluationContext]] autorelease]];
-    }
-    finishedEvaluation = YES;
-  }];
-  while (!finishedEvaluation) {
-    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];
-  }
-  return returnArray;
+  return [TiNetworkCookieProxy proxiesForCookies:[TiCookieStorage allCookies]
+                                     pageContext:[self evaluationContext]];
 }
 
 @end
