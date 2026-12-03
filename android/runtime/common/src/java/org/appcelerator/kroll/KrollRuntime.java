@@ -9,6 +9,7 @@ package org.appcelerator.kroll;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.appcelerator.kroll.KrollExceptionHandler.ExceptionMessage;
 import org.appcelerator.kroll.common.Log;
@@ -64,6 +65,7 @@ public abstract class KrollRuntime implements Handler.Callback
 	public enum State { INITIALIZED, RELEASED, DISPOSED }
 	private static State runtimeState = State.DISPOSED;
 	private static boolean isDisposing;
+	private static final AtomicInteger handlingExceptionCount = new AtomicInteger();
 
 	protected Handler handler;
 
@@ -93,6 +95,7 @@ public abstract class KrollRuntime implements Handler.Callback
 		// Keep a reference to the given runtime.
 		// Must be done before calling doInit() below.
 		instance = runtime;
+		handlingExceptionCount.set(0);
 
 		// Load all application properties.
 		((KrollApplication) context).loadAppProperties();
@@ -532,19 +535,70 @@ public abstract class KrollRuntime implements Handler.Callback
 		}
 	}
 
+	/**
+	 * Marks the start or the end of an "uncaughtException" event dispatch.
+	 * <p>
+	 * Promise rejections created while the event is being handled must not be
+	 * reported again, otherwise a listener that rejects would recurse forever.
+	 * Several events can be queued at the same time, so the dispatches are counted.
+	 * Each call with <code>true</code> must be followed by one call with <code>false</code>.
+	 */
+	public static void setHandlingException(boolean value)
+	{
+		if (value) {
+			handlingExceptionCount.incrementAndGet();
+		} else if (handlingExceptionCount.decrementAndGet() < 0) {
+			handlingExceptionCount.set(0);
+		}
+	}
+
+	/**
+	 * Gets whether an "uncaughtException" event is currently being dispatched.
+	 */
+	public static boolean isHandlingException()
+	{
+		return handlingExceptionCount.get() > 0;
+	}
+
 	public static void dispatchException(final String title, final String message, final String sourceName,
 										 final int line, final String lineSource, final int lineOffset,
 										 final String jsStack, final String javaStack)
+	{
+		dispatchException(title, message, sourceName, line, lineSource, lineOffset, jsStack, javaStack, false);
+	}
+
+	/**
+	 * Dispatches an unhandled promise rejection to the registered exception handlers.
+	 * <p>
+	 * Unlike {@link #dispatchException}, the primary handler logs the rejection and fires
+	 * the "uncaughtException" event without opening an error dialog, since ignored promise
+	 * rejections are common in third-party code.
+	 */
+	public static void dispatchRejection(final String title, final String message, final String sourceName,
+										 final int line, final String lineSource, final int lineOffset,
+										 final String jsStack, final String javaStack)
+	{
+		dispatchException(title, message, sourceName, line, lineSource, lineOffset, jsStack, javaStack, true);
+	}
+
+	private static void dispatchException(final String title, final String message, final String sourceName,
+										  final int line, final String lineSource, final int lineOffset,
+										  final String jsStack, final String javaStack, final boolean isRejection)
 	{
 		if (instance != null) {
 			HashMap<String, KrollExceptionHandler> handlers = instance.exceptionHandlers;
 			ExceptionMessage exceptionMessage =
 				new ExceptionMessage(title, message, sourceName, line, lineSource, lineOffset, jsStack, javaStack);
+			exceptionMessage.showDialog = !isRejection;
 
 			if (!handlers.isEmpty()) {
 				for (KrollExceptionHandler handler : handlers.values()) {
 					if (handler != null) {
-						handler.handleException(exceptionMessage);
+						if (isRejection) {
+							handler.handleRejection(exceptionMessage);
+						} else {
+							handler.handleException(exceptionMessage);
+						}
 					}
 				}
 				return;
@@ -552,7 +606,11 @@ public abstract class KrollRuntime implements Handler.Callback
 
 			// Handle exception with defaultExceptionHandler
 			if (instance.primaryExceptionHandler != null) {
-				instance.primaryExceptionHandler.handleException(exceptionMessage);
+				if (isRejection) {
+					instance.primaryExceptionHandler.handleRejection(exceptionMessage);
+				} else {
+					instance.primaryExceptionHandler.handleException(exceptionMessage);
+				}
 			}
 		}
 	}

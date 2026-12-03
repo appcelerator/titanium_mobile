@@ -75,6 +75,7 @@ function loadTests() {
 	require('./os.test');
 	require('./path.test');
 	require('./process.test');
+	require('./promise.test');
 	require('./stream.test');
 	require('./string_decoder.test');
 	require('./util.test');

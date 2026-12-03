@@ -280,6 +280,10 @@ events:
     description: |
         This event will occur in both production and development builds, allowing you to warn the
         user that an error has occurred, and log more information to help you fix any bugs.
+
+        On Android, this event also fires for a promise rejection that has no handler. The `title`
+        property of the event is then `Rejected Promise`. Titanium logs the rejection and does not
+        open the error dialog in development builds.
     properties:
       - name: message
         summary: The error message.

@@ -119,6 +119,8 @@ jmethodID JNIUtil::krollAssetHelperReadAssetMethod = NULL;
 jmethodID JNIUtil::krollLoggingLogWithDefaultLoggerMethod = NULL;
 
 jmethodID JNIUtil::krollRuntimeDispatchExceptionMethod = NULL;
+jmethodID JNIUtil::krollRuntimeDispatchRejectionMethod = NULL;
+jmethodID JNIUtil::krollRuntimeIsHandlingExceptionMethod = NULL;
 
 jmethodID JNIUtil::getJSPropertiesMethod = NULL;
 
@@ -226,6 +228,23 @@ jmethodID JNIUtil::getMethodID(jclass javaClass, const char *methodName, const c
 		}
 	}
 	return javaMethodID;
+}
+
+bool JNIUtil::isHandlingException()
+{
+	JNIEnv* env = JNIScope::getEnv();
+	if (env == nullptr || krollRuntimeIsHandlingExceptionMethod == nullptr) {
+		return false;
+	}
+
+	jboolean result = env->CallStaticBooleanMethod(krollRuntimeClass, krollRuntimeIsHandlingExceptionMethod);
+	if (env->ExceptionCheck()) {
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+		return false;
+	}
+
+	return result == JNI_TRUE;
 }
 
 jfieldID JNIUtil::getFieldID(jclass javaClass, const char *fieldName, const char *signature)
@@ -415,6 +434,8 @@ void JNIUtil::initCache()
 		"([[Ljava/lang/Object;)V", false);
 
 	krollRuntimeDispatchExceptionMethod = getMethodID(krollRuntimeClass, "dispatchException", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;Ljava/lang/String;)V",true);
+	krollRuntimeDispatchRejectionMethod = getMethodID(krollRuntimeClass, "dispatchRejection", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;Ljava/lang/String;)V",true);
+	krollRuntimeIsHandlingExceptionMethod = getMethodID(krollRuntimeClass, "isHandlingException", "()Z", true);
 	krollAssetHelperReadAssetMethod = getMethodID(krollAssetHelperClass, "readAssetBytes", "(Ljava/lang/String;)[B", true);
 
 	krollLoggingLogWithDefaultLoggerMethod = getMethodID(krollLoggingClass, "logWithDefaultLogger", "(ILjava/lang/String;)V", true);

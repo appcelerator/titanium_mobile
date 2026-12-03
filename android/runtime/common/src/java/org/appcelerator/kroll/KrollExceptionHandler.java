@@ -34,6 +34,7 @@ public interface KrollExceptionHandler {
 	{
 		public String title, message, sourceName, lineSource, jsStack, javaStack;
 		public int line, lineOffset;
+		public boolean showDialog = true;
 
 		public ExceptionMessage(final String title, final String message, final String sourceName, final int line,
 								final String lineSource, final int lineOffset, final String jsStack,
@@ -56,4 +57,18 @@ public interface KrollExceptionHandler {
 	 * @param e An exception message containing line number, error title, message, etc
 	 */
 	void handleException(ExceptionMessage e);
+
+	/**
+	 * Handles an unhandled promise rejection.
+	 *
+	 * By default this is treated like any other exception. Titanium's primary
+	 * handler overrides this to log the rejection and fire the
+	 * "uncaughtException" event without opening an error dialog.
+	 *
+	 * @param e An exception message containing line number, error title, message, etc
+	 */
+	default void handleRejection(ExceptionMessage e)
+	{
+		handleException(e);
+	}
 }
