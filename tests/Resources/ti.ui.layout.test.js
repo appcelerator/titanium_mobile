@@ -1872,4 +1872,75 @@ describe('Titanium.UI.Layout', function () {
 		win.add(parent);
 		win.open();
 	});
+
+	describe('.gap', () => {
+		function createChildren(parent, count, size) {
+			const children = [];
+			for (let i = 0; i < count; i++) {
+				const child = Ti.UI.createView({ width: size, height: size, backgroundColor: 'blue' });
+				children.push(child);
+				parent.add(child);
+			}
+			return children;
+		}
+
+		function openAndVerify(parent, verify, finish) {
+			win = createWindow();
+			win.addEventListener('postlayout', function listener () {
+				win.removeEventListener('postlayout', listener);
+				try {
+					verify();
+					finish();
+				} catch (e) {
+					finish(e);
+				}
+			});
+			win.add(parent);
+			win.open();
+		}
+
+		it('vertical layout', finish => {
+			const parent = Ti.UI.createView({
+				layout: 'vertical', gap: 10, top: 0, left: 0, width: 100, height: Ti.UI.SIZE
+			});
+			const children = createChildren(parent, 3, 40);
+			openAndVerify(parent, () => {
+				should(children[0].rect.y).be.approximately(0, 1);
+				should(children[1].rect.y).be.approximately(50, 1);
+				should(children[2].rect.y).be.approximately(100, 1);
+				// 3 children and 2 gaps. No gap after the last child.
+				should(parent.rect.height).be.approximately(140, 1);
+			}, finish);
+		});
+
+		it('horizontal layout', finish => {
+			const parent = Ti.UI.createView({
+				layout: 'horizontal', gap: 10, top: 0, left: 0, width: Ti.UI.SIZE, height: 40
+			});
+			const children = createChildren(parent, 3, 40);
+			openAndVerify(parent, () => {
+				should(children[0].rect.x).be.approximately(0, 1);
+				should(children[1].rect.x).be.approximately(50, 1);
+				should(children[2].rect.x).be.approximately(100, 1);
+				should(parent.rect.width).be.approximately(140, 1);
+			}, finish);
+		});
+
+		it('horizontal layout with wrap', finish => {
+			// 2 children and 1 gap fit into a row: 40 + 10 + 40 = 90. A third child needs 140.
+			const parent = Ti.UI.createView({
+				layout: 'horizontal', gap: 10, top: 0, left: 0, width: 100, height: Ti.UI.SIZE
+			});
+			const children = createChildren(parent, 4, 40);
+			openAndVerify(parent, () => {
+				should(children[1].rect.x).be.approximately(50, 1);
+				should(children[1].rect.y).be.approximately(0, 1);
+				should(children[2].rect.x).be.approximately(0, 1);
+				should(children[2].rect.y).be.approximately(50, 1);
+				should(children[3].rect.x).be.approximately(50, 1);
+				should(children[3].rect.y).be.approximately(50, 1);
+				should(parent.rect.height).be.approximately(90, 1);
+			}, finish);
+		});
+	});
 });

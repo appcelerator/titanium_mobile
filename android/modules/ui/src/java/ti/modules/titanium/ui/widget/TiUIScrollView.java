@@ -848,6 +848,13 @@ public class TiUIScrollView extends TiUIView
 			if (layout != null) {
 				layout.invalidateContentPropertyCache();
 			}
+		} else if (key.equals(TiC.PROPERTY_GAP)) {
+			// The children live in the inner layout, not in the native view of this scroll view.
+			TiScrollViewLayout layout = getLayout();
+			if (layout != null) {
+				layout.setGap(TiConvert.toTiDimension(newValue, TiDimension.TYPE_WIDTH));
+				layout.requestLayout();
+			}
 		} else if (key.equals(TiC.PROPERTY_CONTENT_OFFSET)) {
 			setContentOffset(newValue);
 			scrollTo((int) offsetX.getAsDefault(scrollView), (int) offsetY.getAsDefault(scrollView), false);
@@ -1036,6 +1043,10 @@ public class TiUIScrollView extends TiUIView
 			wrap = TiConvert.toBoolean(d, TiC.PROPERTY_HORIZONTAL_WRAP, true);
 		}
 		scrollViewLayout.setEnableHorizontalWrap(wrap);
+
+		if (d.containsKey(TiC.PROPERTY_GAP)) {
+			scrollViewLayout.setGap(TiConvert.toTiDimension(d.get(TiC.PROPERTY_GAP), TiDimension.TYPE_WIDTH));
+		}
 
 		if (d.containsKey(TiC.PROPERTY_OVER_SCROLL_MODE)) {
 			this.scrollView.setOverScrollMode(

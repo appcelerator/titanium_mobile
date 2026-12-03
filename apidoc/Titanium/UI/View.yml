@@ -1998,6 +1998,21 @@ properties:
     default: true
     since: "2.1.0"
 
+  - name: gap
+    summary: Space between the child views of a horizontal or vertical layout.
+    description: |
+        The view inserts the gap between two adjacent child views. The view does not insert a gap
+        before the first child view or after the last child view.
+
+        In a horizontal layout with [horizontalWrap](Titanium.UI.View.horizontalWrap) enabled,
+        the view also inserts the gap between the rows.
+
+        The gap adds to the `left`, `right`, `top` and `bottom` values of the child views.
+        The composite (default) layout ignores this property. Percent values are not supported.
+    type: [Number, String]
+    default: 0
+    since: "14.1.0"
+
   - name: zIndex
     summary: Z-index stack order position, relative to other sibling views.
     description: |
