@@ -70,10 +70,11 @@ export class AndroidBuilder {
 	}
 
 	async build() {
-		// Set up the build system to fail if unable to generate a V8 snapshot. Needed for fast app startup times.
+		// On Linux, set up the build system to fail if unable to generate a V8 snapshot. Needed for fast app startup times.
+		// Snapshots can only be generated on Linux, so builds on macOS and Windows skip them by default.
 		// Note: Allow system to override this behavior if environment variable is already defined.
 		if (typeof process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === 'undefined') {
-			process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS = '1';
+			process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS = process.platform === 'linux' ? '1' : '0';
 		}
 
 		// Build the "titanium" library project only.
