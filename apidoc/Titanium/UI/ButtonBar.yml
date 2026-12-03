@@ -100,7 +100,7 @@ properties:
         For information about font values, see the "Fonts" section of <Titanium.UI>.
     type: Font
     platforms: [iphone, ipad, android, macos]
-    since: 14.0.0
+    since: "14.0.1"
 
 examples:
   - title: Simple 3 button button bar
