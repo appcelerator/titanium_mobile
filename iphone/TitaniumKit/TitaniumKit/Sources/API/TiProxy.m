@@ -576,10 +576,24 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
   return nil;
 }
 
+/**
+ The KrollObject of the page context, or nil once its JS object was garbage collected. JavaScriptCore
+ sweeps lazily, so KrollFinalizer may not have unregistered it yet; unregistering it here does what the
+ finalizer will do, so no event, callback or property write reaches the dead object meanwhile.
+ */
+- (KrollObject *)livePageKrollObject
+{
+  if ((pageKrollObject != nil) && ![pageKrollObject isJsobjectAlive]) {
+    [pageContext unregisterProxy:self]; // Clears pageKrollObject through unboundBridge:
+  }
+  return pageKrollObject;
+}
+
 - (KrollObject *)krollObjectForBridge:(KrollBridge *)bridge
 {
-  if ((pageContext == bridge) && (pageKrollObject != NULL)) {
-    return pageKrollObject;
+  KrollObject *pageObject = [self livePageKrollObject];
+  if ((pageContext == bridge) && (pageObject != nil)) {
+    return pageObject;
   }
 
   if (bridgeCount == 0) {
@@ -595,8 +609,9 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
 
 - (KrollObject *)krollObjectForContext:(KrollContext *)context
 {
-  if ([pageKrollObject context] == context) {
-    return pageKrollObject;
+  KrollObject *pageObject = [self livePageKrollObject];
+  if ((pageObject != nil) && ([pageObject context] == context)) {
+    return pageObject;
   }
 
   if (bridgeCount == 0) {
@@ -638,7 +653,7 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
   if (rememberedProxy == nil) {
     return;
   }
-  if ((bridgeCount == 1) && (pageKrollObject != nil)) {
+  if ((bridgeCount == 1) && ([self livePageKrollObject] != nil)) {
     if (rememberedProxy == self) {
       [pageKrollObject protectJsobject];
       [pageKrollObject removeGarbageCollectionSafeguard];
@@ -674,7 +689,7 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
   if (forgottenProxy == nil) {
     return;
   }
-  if ((bridgeCount == 1) && (pageKrollObject != nil)) {
+  if ((bridgeCount == 1) && ([self livePageKrollObject] != nil)) {
     if (forgottenProxy == self) {
       [pageKrollObject unprotectJsobject];
       return;
@@ -716,7 +731,7 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
 - (void)setCallback:(KrollCallback *)eventCallback forKey:(NSString *)key
 {
   BOOL isCallback = [eventCallback isKindOfClass:[KrollCallback class]]; // Also check against nil.
-  if ((bridgeCount == 1) && (pageKrollObject != nil)) {
+  if ((bridgeCount == 1) && ([self livePageKrollObject] != nil)) {
     if (!isCallback || ([eventCallback context] != [pageKrollObject context])) {
       [pageKrollObject forgetCallbackForKey:key];
     } else {
@@ -748,7 +763,7 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
     [eventObject addEntriesFromDictionary:argDict];
   }
 
-  if ((bridgeCount == 1) && (pageKrollObject != nil)) {
+  if ((bridgeCount == 1) && ([self livePageKrollObject] != nil)) {
     [pageKrollObject invokeCallbackForKey:type withObject:eventObject thisObject:source onDone:block];
     return;
   }
@@ -950,7 +965,7 @@ void TiClassSelectorFunction(TiBindingRunLoop runloop, void *payload)
   // It's possible that the 'setvalueforkey' has its own plans of what should be in the JS object,
   // so we should do this first as to not overwrite the subclass's setter.
   NSDictionary *keyedValues = [dictionary copy];
-  if ((bridgeCount == 1) && (pageKrollObject != nil)) {
+  if ((bridgeCount == 1) && ([self livePageKrollObject] != nil)) {
     for (NSString *currentKey in keyedValues) {
       id currentValue = [keyedValues objectForKey:currentKey];
       if ([currentValue isKindOfClass:[TiProxy class]] && [pageContext usesProxy:currentValue]) {

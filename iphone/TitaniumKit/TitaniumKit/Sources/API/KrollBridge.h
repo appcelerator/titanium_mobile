@@ -49,6 +49,11 @@ extern NSString *TitaniumModuleRequireFormat;
 
 - (void)enqueueEvent:(NSString *)type forProxy:(TiProxy *)proxy withObject:(id)obj;
 - (void)registerProxy:(id)proxy krollObject:(KrollObject *)ourKrollObject;
+/**
+ The KrollObject registered for the proxy, whether or not its JS object is still alive. Unlike
+ krollObjectForProxy: this uses no JavaScriptCore API, so KrollFinalizer may call it.
+ */
+- (id)registeredKrollObjectForProxy:(id)proxy;
 - (int)forceGarbageCollectNow;
 
 @end

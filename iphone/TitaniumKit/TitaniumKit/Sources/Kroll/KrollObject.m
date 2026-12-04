@@ -108,7 +108,8 @@ void KrollFinalizer(JSObjectRef ref)
     KrollBridge *ourBridge = [(KrollObject *)o bridge];
     if ([KrollBridge krollBridgeExists:ourBridge]) {
       TiProxy *ourTarget = [o target];
-      if ((ourTarget != nil) && ([ourBridge krollObjectForProxy:ourTarget] == o)) {
+      // Raw registry lookup: no JavaScriptCore API may be used inside a finalizer.
+      if ((ourTarget != nil) && ([ourBridge registeredKrollObjectForProxy:ourTarget] == o)) {
         [ourBridge unregisterProxy:ourTarget];
       }
     }
@@ -365,6 +366,12 @@ bool KrollHasInstance(JSContextRef ctx, JSObjectRef constructor, JSValueRef poss
  */
 @property (nonatomic, assign, getter=isGcSafeguarded) BOOL gcSafeguarded;
 
+/**
+ Weak reference to the JSObjectRef, created when it first stops being protected. JavaScriptCore clears
+ it as soon as a collection finds the object dead, before the lazy sweep runs KrollFinalizer.
+ */
+@property (nonatomic, retain) JSManagedValue *weakJsobject;
+
 @end
 
 @implementation KrollObject
@@ -465,6 +472,7 @@ bool KrollHasInstance(JSContextRef ctx, JSObjectRef constructor, JSValueRef poss
   RELEASE_TO_NIL(properties);
   RELEASE_TO_NIL(target);
   RELEASE_TO_NIL(statics);
+  RELEASE_TO_NIL(_weakJsobject);
   //	[[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
   [super dealloc];
 }
@@ -921,6 +929,7 @@ bool KrollHasInstance(JSContextRef ctx, JSObjectRef constructor, JSValueRef poss
   }
 
   protecting = NO;
+  [self trackJsobjectLifetime];
   JSValueUnprotect(jscontext, self.jsobject);
 }
 
@@ -1015,12 +1024,20 @@ TI_INLINE JSStringRef TiStringCreateWithPointerValue(void *value)
 
   __block id _thisObject = thisObject;
   void (^mainBlock)(void) = ^{
-    if (finalized) {
+    if (finalized || ![self isJsobjectAlive]) {
+      // Our JS object was garbage collected, and the callback stored on it with it.
+      if (block != nil) {
+        block(nil);
+      }
       return;
     }
 
     if (![_thisObject isKindOfClass:[KrollObject class]]) {
       _thisObject = [(KrollBridge *)[context delegate] registerProxy:thisObject];
+    } else if (![_thisObject isJsobjectAlive]) {
+      // Its JS object was garbage collected: give the proxy a fresh one, as the finalizer would.
+      id thisTarget = [_thisObject target];
+      _thisObject = (thisTarget != nil) ? [(KrollBridge *)[context delegate] registerProxy:thisTarget] : nil;
     }
 
     JSValueRef exception = NULL;
@@ -1254,8 +1271,8 @@ TI_INLINE JSStringRef TiStringCreateWithPointerValue(void *value)
 
 - (void)triggerEvent:(NSString *)eventName withObject:(NSDictionary *)eventData thisObject:(KrollObject *)thisObject
 {
-  if (self.propsObject == NULL) {
-    return;
+  if (![self isJsobjectAlive] || (self.propsObject == NULL)) {
+    return; // No JS object, so no listeners either.
   }
 
   JSStringRef jsEventTypeString = JSStringCreateWithCFString((CFStringRef)eventName);
@@ -1282,7 +1299,8 @@ TI_INLINE JSStringRef TiStringCreateWithPointerValue(void *value)
       continue;
     }
     JSValueRef exception = NULL;
-    JSObjectCallAsFunction(jsContext, (JSObjectRef)currentCallback, [thisObject jsobject], 1, &jsEventData, &exception);
+    JSObjectRef thisRef = [thisObject isJsobjectAlive] ? [thisObject jsobject] : NULL;
+    JSObjectCallAsFunction(jsContext, (JSObjectRef)currentCallback, thisRef, 1, &jsEventData, &exception);
     if (exception != NULL) {
       [TiExceptionHandler.defaultExceptionHandler reportScriptError:exception inKrollContext:context];
     }
@@ -1329,8 +1347,41 @@ TI_INLINE JSStringRef TiStringCreateWithPointerValue(void *value)
     return;
   }
 
+  [self trackJsobjectLifetime];
   JSValueUnprotect(jsContext, self.jsobject);
   self.gcSafeguarded = NO;
+}
+
+/**
+ Starts tracking whether the JSObjectRef is alive, through a weak reference JavaScriptCore maintains.
+
+ Must be called while the object is known to be alive, i.e. right before it is unprotected. Creating the
+ reference needs the JS thread; off it the object just stays untracked.
+ */
+- (void)trackJsobjectLifetime
+{
+  if (_weakJsobject != nil || finalized || _jsobject == NULL || jsContext == NULL || ![context isKJSThread]) {
+    return;
+  }
+  JSContext *objcContext = [JSContext contextWithJSGlobalContextRef:JSContextGetGlobalContext(jsContext)];
+  JSValue *value = [JSValue valueWithJSValueRef:_jsobject inContext:objcContext];
+  _weakJsobject = [[JSManagedValue managedValueWithValue:value] retain];
+}
+
+- (BOOL)isJsobjectAlive
+{
+  if (finalized || _jsobject == NULL) {
+    return NO;
+  }
+  if (protecting || self.isGcSafeguarded) {
+    return YES; // JSValueProtect keeps it alive.
+  }
+  if (_weakJsobject == nil || ![context isKJSThread]) {
+    // Never unprotected on the JS thread, so not tracked; or asked off the JS thread, where the
+    // weak reference cannot be read. Assume alive, as before this check existed.
+    return YES;
+  }
+  return [_weakJsobject value] != nil;
 }
 
 @end
