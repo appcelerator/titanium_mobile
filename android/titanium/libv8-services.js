@@ -23,12 +23,6 @@ const execFile = util.promisify(child_process.execFile);
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 
-// Set by the SDK build scripts in "build/". When '1', a missing V8 snapshot fails the build.
-const snapshotsRequired = process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === '1';
-
-// Generates snapshot headers for builds on macOS and Windows. Source: https://github.com/tidev/v8-snapshot-www
-const SNAPSHOT_SERVER_URL = 'https://v8-snapshot.titaniumsdk.com/gen';
-
 /**
  * Double quotes given path and escapes double quote characters in file/directory names.
  * @param {String} filePath The path to be double quoted. Can be null/undefined.
@@ -45,7 +39,7 @@ function quotePath(filePath) {
 }
 
 /**
- * Async loads the "android/package.json" file and returns it as a dictionary.
+ * Async loads the "titanium_mobile/android/package.json" file and returns it as a dictionary.
  * @returns {Promise<Object>} Dictionary of the parsed JSON file if loaded successfully.
  */
 async function loadPackageJson() {
@@ -53,11 +47,17 @@ async function loadPackageJson() {
 }
 
 /**
- * Generate snapshots locally. V8's "mksnapshot" tool is a Linux executable, so this only runs on Linux.
+ * Generate snapshots locally.
  * @param {String} v8SnapshotHeaderFilePath The path to save generated snapshot header.
  * @param {String} rollupFileContent Javascript content to store in snapshot.
  */
 async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
+
+	if (!isLinux) {
+		console.warn('Snapshot generation only available on linux, skipping...');
+		return;
+	}
+
 	const distTmpPath = path.join(__dirname, '..', '..', 'dist', 'tmp');
 	const startupPath = path.join(distTmpPath, 'startup.js');
 
@@ -127,14 +127,10 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 		await fs.remove(blobPath);
 	}
 
-	// An architecture without a blob would ship without a snapshot, so fail if snapshots are required.
+	// Trigger a build failure on CI if any architecture has no blob, so a release never ships without its snapshot.
 	const missingArchs = archs.filter(arch => !blobs[arch]);
-	if (missingArchs.length > 0) {
-		const message = `Failed to generate V8 snapshot blob for ${missingArchs.join(', ')}`;
-		if (snapshotsRequired) {
-			throw new Error(message);
-		}
-		console.warn(`${message}, skipping...`);
+	if (missingArchs.length > 0 && process.env.CI) {
+		throw new Error(`Failed to generate V8 snapshot blob for ${missingArchs.join(', ')}`);
 	}
 
 	// Generate 'V8Snapshots.h' from template
@@ -145,7 +141,7 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 }
 
 /**
- * Does a transpile/polyfill/rollup of our "common/Resources" JS files.
+ * Does a transpile/polyfill/rollup of our "titanium_mobile/common/Resources" JS files.
  * Will then generate a C++ header file providing a V8 snapshot of the rolled-up JS for fast startup times.
  */
 async function createSnapshot() {
@@ -172,80 +168,78 @@ async function createSnapshot() {
 	await fs.ensureDir(cppOutputDirPath);
 
 	if (isLinux) {
+
 		// Generate snapshots locally.
 		await generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent);
-		return;
-	}
+	} else {
 
-	// V8's "mksnapshot" tool only runs on Linux, so ask the snapshot server to generate the header.
-	const header = await requestSnapshot(rollupFileContent);
-	if (header) {
-		await fs.writeFile(v8SnapshotHeaderFilePath, header);
-		return;
-	}
-
-	if (snapshotsRequired) {
-		throw new Error(`Could not get V8 snapshots from ${SNAPSHOT_SERVER_URL}. Build on Linux, or set TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS=0 to build without them.`);
-	}
-
-	// Generate an empty C++ header. Allows build to succeed and app will load "ti.main.js" normally instead.
-	// Note: The C++ build will fail if file is missing. This is because it is #included in our code.
-	console.warn('Building without V8 snapshots. The SDK works the same, and apps built with it load "ti.main.js" at startup instead.');
-	await fs.writeFile(v8SnapshotHeaderFilePath, '// V8 snapshots were not generated. See build log.\n');
-}
-
-/**
- * Asks the snapshot server to generate a "V8Snapshots.h" header for the given startup script.
- * Used on macOS and Windows, where V8's "mksnapshot" tool can't run.
- * @param {String} rollupFileContent Javascript content to store in snapshot.
- * @returns {Promise<String|null>} The header's content, or null if the server could not provide one.
- */
-async function requestSnapshot(rollupFileContent) {
-	const packageJsonData = await loadPackageJson();
-	const requestBody = JSON.stringify({
-		v8: packageJsonData.v8.version,
-		script: rollupFileContent
-	});
-
-	const MAX_ATTEMPTS = 20; // Gives up after about two minutes of the server reporting it's still busy.
-	try {
-		console.log(`Requesting V8 snapshot from ${SNAPSHOT_SERVER_URL}...`);
-		for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-			const response = await fetch(SNAPSHOT_SERVER_URL, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: requestBody,
-				signal: AbortSignal.timeout(60 * 1000)
+		// Requests our server to create snapshot of rolled-up "ti.main" in a C++ header file.
+		let wasSuccessful = false;
+		try {
+			// Post rolled-up "ti.main" script to server and obtain the V8Snapshot.h as a response.
+			console.log('Attempting to request snapshot...');
+			const snapshotUrl = 'https://v8-snapshot.titaniumsdk.com/gen';
+			const packageJsonData = await loadPackageJson();
+			const requestBody = JSON.stringify({
+				v8: packageJsonData.v8.version,
+				script: rollupFileContent
 			});
 
-			if (response.status === 200) {
-				console.log('Received V8 snapshot.');
-				return await response.text();
-			}
+			const MAX_ATTEMPTS = 20; // Time-out after two minutes.
+			let attempts;
+			for (attempts = 1; attempts <= MAX_ATTEMPTS; attempts++) {
+				const response = await fetch(snapshotUrl, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: requestBody,
+					signal: AbortSignal.timeout(60 * 1000 * 5)
+				});
 
-			if (response.status !== 202) {
-				console.warn(`Snapshot server responded with HTTP ${response.status}.`);
-				return null;
-			}
+				if (response.status === 200) {
+					console.log('Writing snapshot...');
+					await fs.writeFile(v8SnapshotHeaderFilePath, await response.text());
+					wasSuccessful = true;
+					break;
+				} else if (response.status === 202) {
 
-			// Snapshot server is still building. We need to retry later.
-			console.log('Waiting for snapshot generation...');
-			await new Promise(resolve => setTimeout(resolve, 6000));
+					// Snapshot server is still building. We need to retry later.
+					console.log('Waiting for snapshot generation...');
+					await new Promise(resolve => setTimeout(resolve, 6000));
+				} else {
+					// Give up if received an unexpected response.
+					console.error('Could not generate snapshot, skipping...');
+					break;
+				}
+			}
+			if (attempts > MAX_ATTEMPTS) {
+				console.error('Max retries exceeded fetching snapshot from server, skipping...');
+			}
+		} catch (err) {
+			console.error(`Failed to request snapshot: ${err}`);
 		}
-		console.warn('Snapshot server did not finish in time.');
-	} catch (err) {
-		console.warn(`Failed to request V8 snapshot: ${err.message}`);
+
+		// Do the following if we've failed to generate snapshot header file above.
+		// Note: The C++ build will fail if file is missing. This is because it is #included in our code.
+		if (!wasSuccessful) {
+
+			// Trigger a build failure on CI, so a release never ships without snapshots.
+			if (process.env.CI) {
+				process.exit(1);
+			}
+
+			// Generate an empty C++ header. Allows build to succeed and app will load "ti.main.js" normally instead.
+			await fs.writeFile(v8SnapshotHeaderFilePath, '// Failed to generate V8 snapshots. See build log.');
+		}
 	}
-	return null;
 }
 
 /**
- * Checks if the V8 library referenced by the "android/package.json" file is installed.
+ * Checks if the V8 library referenced by the "titanium_mobile/android/package.json" file is installed.
  * If not, then this function will automatically download/install it. Function will do nothing if already installed.
  */
 async function updateLibrary() {
 	// Fetch info about the V8 library we should be building with.
-	// This info is stored in our "package.json" under the "android" folder.
+	// This info is stored in our "package.json" under "titanium_mobile/android" folder.
 	const packageJsonData = await loadPackageJson();
 	const v8TargetVersion = packageJsonData.v8.version;
 	const v8TargetMode = packageJsonData.v8.mode;
@@ -279,7 +273,7 @@ async function updateLibrary() {
 if (import.meta.url.startsWith('file:') && process.argv[1] === fileURLToPath(import.meta.url)) {
 	if (process.argv[2] === 'create-snapshot') {
 		/**
-		 * Does a transpile/polyfill/rollup of our "common/Resources" JS files.
+		 * Does a transpile/polyfill/rollup of our "titanium_mobile/common/Resources" JS files.
 		 * Will then generate a C++ header file providing a V8 snapshot of the rolled-up JS for fast startup times.
 		 *
 		 * Will exit the process when the async operation ends. Intended to be called from the command line.
@@ -290,7 +284,7 @@ if (import.meta.url.startsWith('file:') && process.argv[1] === fileURLToPath(imp
 		});
 	} else if (process.argv[2] === 'update-library') {
 		/**
-		* Checks if the V8 library referenced by the "android/package.json" file is installed.
+		* Checks if the V8 library referenced by the "titanium_mobile/android/package.json" file is installed.
 		* If not, then this function will automatically download/install it. Function will do nothing if alredy installed.
 		*
 		* Will exit the process when the async operation ends. Intended to be called from the command line.
