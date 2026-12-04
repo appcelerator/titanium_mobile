@@ -43,14 +43,7 @@ if (OS_ANDROID) {
 		const handle = new PersistentHandle(this);
 
 		const self = this;
-		this.once('close', function (e) {
-			if (e._closeFromActivityForcedToDestroy) {
-				if (kroll.DBG) {
-					kroll.log(TAG, 'Window is closed because the activity is forced to destroy by Android OS.');
-				}
-				return;
-			}
-
+		this.once('close', function () {
 			// Dispose the URL context if the window's activity is destroyed.
 			if (self._urlContext) {
 				Script.disposeContext(self._urlContext);

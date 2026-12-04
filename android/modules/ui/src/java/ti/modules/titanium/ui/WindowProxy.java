@@ -496,7 +496,11 @@ public class WindowProxy extends TiWindowProxy implements TiActivityWindow
 		opened = true;
 		opening = false;
 		restoreActivityState();
-		fireEvent(TiC.EVENT_OPEN, null);
+
+		// Do not fire a 2nd "open" event if the OS re-created the activity of this open window.
+		if (!consumeActivityRecreated()) {
+			fireEvent(TiC.EVENT_OPEN, null);
+		}
 		handlePostOpen();
 
 		super.onWindowActivityCreated();
