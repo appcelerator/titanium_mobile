@@ -26,6 +26,9 @@ const isLinux = process.platform === 'linux';
 // Set by the SDK build scripts in "build/". When '1', a missing V8 snapshot fails the build.
 const snapshotsRequired = process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === '1';
 
+// Generates snapshot headers for builds on macOS and Windows. Source: https://github.com/tidev/v8-snapshot-www
+const SNAPSHOT_SERVER_URL = 'https://v8-snapshot.titaniumsdk.com/gen';
+
 /**
  * Double quotes given path and escapes double quote characters in file/directory names.
  * @param {String} filePath The path to be double quoted. Can be null/undefined.
@@ -174,15 +177,66 @@ async function createSnapshot() {
 		return;
 	}
 
-	// V8's "mksnapshot" tool only runs on Linux. Official SDK builds are made on Linux, so they always have snapshots.
+	// V8's "mksnapshot" tool only runs on Linux, so ask the snapshot server to generate the header.
+	const header = await requestSnapshot(rollupFileContent);
+	if (header) {
+		await fs.writeFile(v8SnapshotHeaderFilePath, header);
+		return;
+	}
+
 	if (snapshotsRequired) {
-		throw new Error('V8 snapshots can only be generated on Linux. Build on Linux, or set TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS=0 to build without them.');
+		throw new Error(`Could not get V8 snapshots from ${SNAPSHOT_SERVER_URL}. Build on Linux, or set TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS=0 to build without them.`);
 	}
 
 	// Generate an empty C++ header. Allows build to succeed and app will load "ti.main.js" normally instead.
 	// Note: The C++ build will fail if file is missing. This is because it is #included in our code.
-	console.warn('V8 snapshots can only be generated on Linux, skipping. Apps built with this SDK will start a little slower.');
-	await fs.writeFile(v8SnapshotHeaderFilePath, '// V8 snapshots are only generated on Linux. See build log.\n');
+	console.warn('Building without V8 snapshots. The SDK works the same, and apps built with it load "ti.main.js" at startup instead.');
+	await fs.writeFile(v8SnapshotHeaderFilePath, '// V8 snapshots were not generated. See build log.\n');
+}
+
+/**
+ * Asks the snapshot server to generate a "V8Snapshots.h" header for the given startup script.
+ * Used on macOS and Windows, where V8's "mksnapshot" tool can't run.
+ * @param {String} rollupFileContent Javascript content to store in snapshot.
+ * @returns {Promise<String|null>} The header's content, or null if the server could not provide one.
+ */
+async function requestSnapshot(rollupFileContent) {
+	const packageJsonData = await loadPackageJson();
+	const requestBody = JSON.stringify({
+		v8: packageJsonData.v8.version,
+		script: rollupFileContent
+	});
+
+	const MAX_ATTEMPTS = 20; // Gives up after about two minutes of the server reporting it's still busy.
+	try {
+		console.log(`Requesting V8 snapshot from ${SNAPSHOT_SERVER_URL}...`);
+		for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+			const response = await fetch(SNAPSHOT_SERVER_URL, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: requestBody,
+				signal: AbortSignal.timeout(60 * 1000)
+			});
+
+			if (response.status === 200) {
+				console.log('Received V8 snapshot.');
+				return await response.text();
+			}
+
+			if (response.status !== 202) {
+				console.warn(`Snapshot server responded with HTTP ${response.status}.`);
+				return null;
+			}
+
+			// Snapshot server is still building. We need to retry later.
+			console.log('Waiting for snapshot generation...');
+			await new Promise(resolve => setTimeout(resolve, 6000));
+		}
+		console.warn('Snapshot server did not finish in time.');
+	} catch (err) {
+		console.warn(`Failed to request V8 snapshot: ${err.message}`);
+	}
+	return null;
 }
 
 /**
