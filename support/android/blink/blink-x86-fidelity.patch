@@ -1,0 +1,389 @@
+diff --git a/blink/cvt.c b/blink/cvt.c
+index 42d47b9..628f080 100644
+--- a/blink/cvt.c
++++ b/blink/cvt.c
+@@ -36,6 +36,19 @@
+ #define kOpCvt0f5b  16
+ #define kOpCvt0fE6  20
+ 
++
++// x86 returns the "integer indefinite" value for NaN and out-of-range inputs;
++// a plain C cast saturates on the arm64 host.
++static i64 X86DoubleToInt(double x, bool w) {
++  if (w) {
++    if (x >= -9223372036854775808.0 && x < 9223372036854775808.0) return (i64)x;
++    return INT64_MIN;
++  } else {
++    if (x > -2147483649.0 && x < 2147483648.0) return (i64)(i32)x;
++    return (i64)(u32)0x80000000u;
++  }
++}
++
+ static double SseRoundDouble(struct Machine *m, double x) {
+   switch ((m->mxcsr & kMxcsrRc) >> 13) {
+     case 0:
+@@ -55,7 +68,7 @@ static void OpGdqpWssCvttss2si(P) {
+   i64 n;
+   union FloatPun f;
+   f.i = Read32(GetModrmRegisterXmmPointerRead4(A));
+-  n = f.f;
++  n = X86DoubleToInt(trunc((double)f.f), Rexw(rde));
+   if (!Rexw(rde)) n &= 0xffffffff;
+   Put64(RegRexrReg(m, rde), n);
+ }
+@@ -64,7 +77,7 @@ static void OpGdqpWsdCvttsd2si(P) {
+   i64 n;
+   union DoublePun d;
+   d.i = Read64(GetModrmRegisterXmmPointerRead8(A));
+-  n = d.f;
++  n = X86DoubleToInt(trunc(d.f), Rexw(rde));
+   if (!Rexw(rde)) n &= 0xffffffff;
+   Put64(RegRexrReg(m, rde), n);
+ }
+@@ -73,7 +86,7 @@ static void OpGdqpWssCvtss2si(P) {
+   i64 n;
+   union FloatPun f;
+   f.i = Read32(GetModrmRegisterXmmPointerRead4(A));
+-  n = rintf(f.f);
++  n = X86DoubleToInt((double)rintf(f.f), Rexw(rde));
+   if (!Rexw(rde)) n &= 0xffffffff;
+   Put64(RegRexrReg(m, rde), n);
+ }
+@@ -82,7 +95,7 @@ static void OpGdqpWsdCvtsd2si(P) {
+   i64 n;
+   union DoublePun d;
+   d.i = Read64(GetModrmRegisterXmmPointerRead8(A));
+-  n = SseRoundDouble(m, d.f);
++  n = X86DoubleToInt(SseRoundDouble(m, d.f), Rexw(rde));
+   if (!Rexw(rde)) n &= 0xffffffff;
+   Put64(RegRexrReg(m, rde), n);
+ }
+diff --git a/blink/pun.h b/blink/pun.h
+index 9635b92..2d9065f 100644
+--- a/blink/pun.h
++++ b/blink/pun.h
+@@ -22,4 +22,46 @@ union DoubleVectorPun {
+   double f[2];
+ };
+ 
++#include <math.h>
++
++// x86 SSE produces the negative "real indefinite" QNaN (0xFFF8...) for invalid
++// operations; the arm64 host produces a positive default NaN. Canonicalize.
++static inline double X86DefaultNan(double r, double x, double y) {
++  if (isnan(r) && !isnan(x) && !isnan(y)) {
++    union DoublePun u;
++    u.i = 0xFFF8000000000000ull;
++    return u.f;
++  }
++  return r;
++}
++static inline float X86DefaultNanf(float r, float x, float y) {
++  if (isnan(r) && !isnan(x) && !isnan(y)) {
++    union FloatPun u;
++    u.i = 0xFFC00000u;
++    return u.f;
++  }
++  return r;
++}
++
++
++
++// Return the x86 result of sqrt as raw bits. LLVM treats the sign of a NaN
++// as unspecified and folds `x < 0 ? 0xFFF8... : bits(sqrt(x))` back into a
++// bare sqrt, so the sqrt result is passed through an asm barrier before the
++// sign test: the compiler can then no longer prove it is a NaN.
++static inline u64 X86SqrtBits(double x) {
++  union DoublePun u;
++  u.f = sqrt(x);
++  __asm__("" : "+r"(u.i));
++  if (x < 0) u.i = 0xFFF8000000000000ull;
++  return u.i;
++}
++static inline u32 X86SqrtBitsf(float x) {
++  union FloatPun u;
++  u.f = sqrtf(x);
++  __asm__("" : "+r"(u.i));
++  if (x < 0) u.i = 0xFFC00000u;
++  return u.i;
++}
++
+ #endif /* BLINK_PUN_H_ */
+diff --git a/blink/reset.c b/blink/reset.c
+index 77dac9b..c77c365 100644
+--- a/blink/reset.c
++++ b/blink/reset.c
+@@ -52,7 +52,7 @@ static void ResetFpu(struct Machine *m) {
+   //	                           ┌┤││  ││││││
+   //	                          d││││rr││││││
+   //          0b0000000000000000000001001111111
+-  m->fpu.cw = 0x027f;
++  m->fpu.cw = 0x037f;  // Linux starts processes with extended precision
+ }
+ 
+ static void ResetSse(struct Machine *m) {
+diff --git a/blink/ssefloat.c b/blink/ssefloat.c
+index cf239ff..b5eebc2 100644
+--- a/blink/ssefloat.c
++++ b/blink/ssefloat.c
+@@ -86,6 +86,7 @@ static void pshufhw(i16 b[8], const i16 a[8], int m) {
+   b[7] = t[3];
+ }
+ 
++
+ void OpUnpcklpsd(P) {
+   u8 *a, *b;
+   a = XmmRexrReg(m, rde);
+@@ -263,7 +264,7 @@ void OpSqrtpsd(P) {
+       u[1].i = Read32(p + 1 * 4);
+       u[2].i = Read32(p + 2 * 4);
+       u[3].i = Read32(p + 3 * 4);
+-      for (i = 0; i < 4; ++i) u[i].f = sqrtf(u[i].f);
++      for (i = 0; i < 4; ++i) u[i].i = X86SqrtBitsf(u[i].f);
+       p = XmmRexrReg(m, rde);
+       Write32(p + 0 * 4, u[0].i);
+       Write32(p + 1 * 4, u[1].i);
+@@ -276,25 +277,25 @@ void OpSqrtpsd(P) {
+       u8 *p;
+       union DoublePun u[2];
+       p = GetModrmRegisterXmmPointerRead16(A);
+-      u[0].i = Read32(p + 0 * 8);
+-      u[1].i = Read32(p + 1 * 8);
+-      for (i = 0; i < 2; ++i) u[i].f = sqrt(u[i].f);
++      u[0].i = Read64(p + 0 * 8);
++      u[1].i = Read64(p + 1 * 8);
++      for (i = 0; i < 2; ++i) u[i].i = X86SqrtBits(u[i].f);
+       p = XmmRexrReg(m, rde);
+-      Write32(p + 0 * 8, u[0].i);
+-      Write32(p + 1 * 8, u[1].i);
++      Write64(p + 0 * 8, u[0].i);
++      Write64(p + 1 * 8, u[1].i);
+       break;
+     }
+     case 2: {
+       union DoublePun u;
+       u.i = Read64(GetModrmRegisterXmmPointerRead8(A));
+-      u.f = sqrt(u.f);
++      u.i = X86SqrtBits(u.f);
+       Write64(XmmRexrReg(m, rde), u.i);
+       break;
+     }
+     case 3: {
+       union FloatPun u;
+       u.i = Read32(GetModrmRegisterXmmPointerRead4(A));
+-      u.f = sqrtf(u.f);
++      u.i = X86SqrtBitsf(u.f);
+       Write32(XmmRexrReg(m, rde), u.i);
+       break;
+     }
+@@ -510,11 +511,11 @@ static void OpPsd(P, float fs(float x, float y), double fd(double x, double y),
+ }
+ 
+ static inline float Adds(float x, float y) {
+-  return x + y;
++  return X86DefaultNanf(x + y, x, y);
+ }
+ 
+ static inline double Addd(double x, double y) {
+-  return x + y;
++  return X86DefaultNan(x + y, x, y);
+ }
+ 
+ void OpAddpsd(P) {
+@@ -522,11 +523,11 @@ void OpAddpsd(P) {
+ }
+ 
+ static inline float Subs(float x, float y) {
+-  return x - y;
++  return X86DefaultNanf(x - y, x, y);
+ }
+ 
+ static inline double Subd(double x, double y) {
+-  return x - y;
++  return X86DefaultNan(x - y, x, y);
+ }
+ 
+ void OpSubpsd(P) {
+@@ -534,11 +535,11 @@ void OpSubpsd(P) {
+ }
+ 
+ static inline float Muls(float x, float y) {
+-  return x * y;
++  return X86DefaultNanf(x * y, x, y);
+ }
+ 
+ static inline double Muld(double x, double y) {
+-  return x * y;
++  return X86DefaultNan(x * y, x, y);
+ }
+ 
+ void OpMulpsd(P) {
+@@ -546,11 +547,11 @@ void OpMulpsd(P) {
+ }
+ 
+ static inline float Divs(float x, float y) {
+-  return x / y;
++  return X86DefaultNanf(x / y, x, y);
+ }
+ 
+ static inline double Divd(double x, double y) {
+-  return x / y;
++  return X86DefaultNan(x / y, x, y);
+ }
+ 
+ void OpDivpsd(P) {
+@@ -594,9 +595,9 @@ static int Cmps(int imm, float x, float y) {
+     case 4:
+       return x != y ? -1 : 0;
+     case 5:
+-      return x >= y ? -1 : 0;
++      return !(x < y) ? -1 : 0;
+     case 6:
+-      return x > y ? -1 : 0;
++      return !(x <= y) ? -1 : 0;
+     case 7:
+       return !(isnan(x) || isnan(y)) ? -1 : 0;
+     default:
+@@ -617,9 +618,9 @@ static i32 Cmpd(int imm, double x, double y) {
+     case 4:
+       return x != y ? -1 : 0;
+     case 5:
+-      return x >= y ? -1 : 0;
++      return !(x < y) ? -1 : 0;
+     case 6:
+-      return x > y ? -1 : 0;
++      return !(x <= y) ? -1 : 0;
+     case 7:
+       return !(isnan(x) || isnan(y)) ? -1 : 0;
+     default:
+@@ -634,13 +635,13 @@ void OpCmppsd(P) {
+     union DoublePun x, y;
+     y.i = Read64(GetModrmRegisterXmmPointerRead8(A));
+     x.i = Read64(XmmRexrReg(m, rde));
+-    x.f = Cmpd(imm, x.f, y.f);
++    x.i = Cmpd(imm, x.f, y.f) ? 0xffffffffffffffffull : 0;
+     Write64(XmmRexrReg(m, rde), x.i);
+   } else if (Rep(rde) == 3) {
+     union FloatPun x, y;
+     y.i = Read32(GetModrmRegisterXmmPointerRead4(A));
+     x.i = Read32(XmmRexrReg(m, rde));
+-    x.f = Cmps(imm, x.f, y.f);
++    x.i = Cmps(imm, x.f, y.f) ? 0xffffffffu : 0;
+     Write32(XmmRexrReg(m, rde), x.i);
+   } else if (Osz(rde)) {
+     u8 *p;
+@@ -651,8 +652,8 @@ void OpCmppsd(P) {
+     p = XmmRexrReg(m, rde);
+     x[0].i = Read64(p + 0 * 8);
+     x[1].i = Read64(p + 1 * 8);
+-    x[0].f = Cmpd(imm, x[0].f, y[0].f);
+-    x[1].f = Cmpd(imm, x[1].f, y[1].f);
++    x[0].i = Cmpd(imm, x[0].f, y[0].f) ? 0xffffffffffffffffull : 0;
++    x[1].i = Cmpd(imm, x[1].f, y[1].f) ? 0xffffffffffffffffull : 0;
+     Write64(p + 0 * 8, x[0].i);
+     Write64(p + 1 * 8, x[1].i);
+   } else {
+@@ -668,10 +669,10 @@ void OpCmppsd(P) {
+     x[1].i = Read32(p + 1 * 4);
+     x[2].i = Read32(p + 2 * 4);
+     x[3].i = Read32(p + 3 * 4);
+-    x[0].f = Cmps(imm, x[0].f, y[0].f);
+-    x[1].f = Cmps(imm, x[1].f, y[1].f);
+-    x[2].f = Cmps(imm, x[2].f, y[2].f);
+-    x[3].f = Cmps(imm, x[3].f, y[3].f);
++    x[0].i = Cmps(imm, x[0].f, y[0].f) ? 0xffffffffu : 0;
++    x[1].i = Cmps(imm, x[1].f, y[1].f) ? 0xffffffffu : 0;
++    x[2].i = Cmps(imm, x[2].f, y[2].f) ? 0xffffffffu : 0;
++    x[3].i = Cmps(imm, x[3].f, y[3].f) ? 0xffffffffu : 0;
+     Write32(p + 0 * 4, x[0].i);
+     Write32(p + 1 * 4, x[1].i);
+     Write32(p + 2 * 4, x[2].i);
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 34cc01c..f172e5b 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -1094,7 +1094,7 @@ static i64 SysBrk(struct Machine *m, i64 addr) {
+   BEGIN_NO_PAGE_FAULTS;
+   LOCK(&m->system->mmap_lock);
+   MEM_LOGF("brk(%#" PRIx64 ") currently %#" PRIx64, addr, m->system->brk);
+-  pagesize = FLAG_pagesize;
++  pagesize = HasLinearMapping() ? FLAG_pagesize : 4096;
+   addr = ROUNDUP(addr, pagesize);
+   if (addr >= kNullSize) {
+     if (addr > m->system->brk) {
+diff --git a/blink/uop.c b/blink/uop.c
+index 1547710..81d222b 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -297,7 +297,7 @@ MICRO_OP void OpPsdMuls1(u8 *p, struct Machine *m, long reg) {
+   union FloatPun x, y;
+   y.i = Read32(p);
+   x.i = Read32(m->xmm[reg]);
+-  x.f = x.f * y.f;
++  x.f = X86DefaultNanf(x.f * y.f, x.f, y.f);
+   Write32(m->xmm[reg], x.i);
+ }
+ 
+@@ -305,7 +305,7 @@ MICRO_OP void OpPsdMuld1(u8 *p, struct Machine *m, long reg) {
+   union DoublePun x, y;
+   y.i = Read64(p);
+   x.i = Read64(m->xmm[reg]);
+-  x.f = x.f * y.f;
++  x.f = X86DefaultNan(x.f * y.f, x.f, y.f);
+   Write64(m->xmm[reg], x.i);
+ }
+ 
+@@ -313,7 +313,7 @@ MICRO_OP void OpPsdAdds1(u8 *p, struct Machine *m, long reg) {
+   union FloatPun x, y;
+   y.i = Read32(p);
+   x.i = Read32(m->xmm[reg]);
+-  x.f = x.f + y.f;
++  x.f = X86DefaultNanf(x.f + y.f, x.f, y.f);
+   Write32(m->xmm[reg], x.i);
+ }
+ 
+@@ -321,7 +321,7 @@ MICRO_OP void OpPsdAddd1(u8 *p, struct Machine *m, long reg) {
+   union DoublePun x, y;
+   y.i = Read64(p);
+   x.i = Read64(m->xmm[reg]);
+-  x.f = x.f + y.f;
++  x.f = X86DefaultNan(x.f + y.f, x.f, y.f);
+   Write64(m->xmm[reg], x.i);
+ }
+ 
+@@ -329,7 +329,7 @@ MICRO_OP void OpPsdSubs1(u8 *p, struct Machine *m, long reg) {
+   union FloatPun x, y;
+   y.i = Read32(p);
+   x.i = Read32(m->xmm[reg]);
+-  x.f = x.f - y.f;
++  x.f = X86DefaultNanf(x.f - y.f, x.f, y.f);
+   Write32(m->xmm[reg], x.i);
+ }
+ 
+@@ -337,7 +337,7 @@ MICRO_OP void OpPsdSubd1(u8 *p, struct Machine *m, long reg) {
+   union DoublePun x, y;
+   y.i = Read64(p);
+   x.i = Read64(m->xmm[reg]);
+-  x.f = x.f - y.f;
++  x.f = X86DefaultNan(x.f - y.f, x.f, y.f);
+   Write64(m->xmm[reg], x.i);
+ }
+ 
+@@ -345,7 +345,7 @@ MICRO_OP void OpPsdDivs1(u8 *p, struct Machine *m, long reg) {
+   union FloatPun x, y;
+   y.i = Read32(p);
+   x.i = Read32(m->xmm[reg]);
+-  x.f = x.f / y.f;
++  x.f = X86DefaultNanf(x.f / y.f, x.f, y.f);
+   Write32(m->xmm[reg], x.i);
+ }
+ 
+@@ -353,7 +353,7 @@ MICRO_OP void OpPsdDivd1(u8 *p, struct Machine *m, long reg) {
+   union DoublePun x, y;
+   y.i = Read64(p);
+   x.i = Read64(m->xmm[reg]);
+-  x.f = x.f / y.f;
++  x.f = X86DefaultNan(x.f / y.f, x.f, y.f);
+   Write64(m->xmm[reg], x.i);
+ }
+ 
