@@ -44,7 +44,7 @@ if (OS_ANDROID) {
 
 		const self = this;
 		this.once('close', function () {
-			// Dispose the URL context if the window's activity is destroyed.
+			// Dispose the URL context when the window closes.
 			if (self._urlContext) {
 				Script.disposeContext(self._urlContext);
 				self._urlContext = null;

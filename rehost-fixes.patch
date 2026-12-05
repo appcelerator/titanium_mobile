@@ -1,0 +1,806 @@
+diff --git a/android/titanium/src/java/org/appcelerator/titanium/TiActivityWindows.java b/android/titanium/src/java/org/appcelerator/titanium/TiActivityWindows.java
+index 102352c955..6de6443185 100644
+--- a/android/titanium/src/java/org/appcelerator/titanium/TiActivityWindows.java
++++ b/android/titanium/src/java/org/appcelerator/titanium/TiActivityWindows.java
+@@ -34,12 +34,15 @@ public final class TiActivityWindows
+ 	 */
+ 	private static final ArrayList<PendingRehost> pendingRehosts = new ArrayList<>(8);
+ 
++	/**
++	 * Set true after the pending window activities were started, until the root activity is paused.
++	 * Prevents starting them a 2nd time while the OS is still launching them.
++	 */
++	private static boolean isRehostStarted;
++
+ 	/** Window opens that wait for the pending re-hosts, so that they end up on top of them. */
+ 	private static final ArrayList<Runnable> afterRehostRunnables = new ArrayList<>(4);
+ 
+-	/** Set true while window activities are re-created one at a time. */
+-	private static boolean isRehostInProgress;
+-
+ 	private TiActivityWindows()
+ 	{
+ 	}
+@@ -88,6 +91,8 @@ public final class TiActivityWindows
+ 	{
+ 		TiActivityWindow window = windowMap.get(windowId);
+ 		if (window != null) {
++			// This window has an activity again. It no longer needs to be re-hosted.
++			removePendingRehost(windowId);
+ 			window.windowCreated(activity, savedInstanceState);
+ 		}
+ 	}
+@@ -164,6 +169,71 @@ public final class TiActivityWindows
+ 		return !pendingRehosts.isEmpty();
+ 	}
+ 
++	/**
++	 * Determines if a window activity exists that the OS has not destroyed yet and that was not
++	 * closed via finish().
++	 * <p>
++	 * While the root activity is in the foreground or has just received a new intent, such an
++	 * activity is one that the OS is about to destroy, because the intent cleared the activities
++	 * above the root. The OS can destroy the top-most activity several hundred milliseconds after
++	 * the others, such as after a notification shade transition.
++	 * @return true if at least 1 window activity is still alive.
++	 */
++	public static boolean hasWindowActivityBeingCleared()
++	{
++		for (TiActivityWindow window : windowMap.values()) {
++			if ((window instanceof TiWindowProxy windowProxy) && windowProxy.isWindowActivityAlive()) {
++				return true;
++			}
++		}
++		return false;
++	}
++
++	/**
++	 * Determines if at least 1 window can be shown again without restarting the app. This is the
++	 * case if a window is waiting to be re-hosted or if a window activity is still alive.
++	 * @return false if the root activity has no window that it can bring back.
++	 */
++	public static boolean hasWindowToShow()
++	{
++		return !pendingRehosts.isEmpty() || hasWindowActivityBeingCleared();
++	}
++
++	/**
++	 * Determines if a window is open whose activity was destroyed by the OS and is not created
++	 * again yet. This includes a re-hosted window that is covered by another window, because the
++	 * OS only creates its new activity once it becomes visible.
++	 * @return true if at least 1 open window has no activity yet.
++	 */
++	public static boolean hasWindowWaitingForRehost()
++	{
++		for (TiActivityWindow window : windowMap.values()) {
++			if ((window instanceof TiWindowProxy windowProxy) && windowProxy.isPendingRehost()) {
++				return true;
++			}
++		}
++		return false;
++	}
++
++	/**
++	 * Determines if the root activity is about to re-create window activities.
++	 * <p>
++	 * This is the case while the root activity waits for the OS to destroy the window activities
++	 * that a new intent cleared, which are not in the pending collection yet. It is also the case
++	 * if windows are pending, the root activity is resumed, and it has not started them yet.
++	 */
++	private static boolean isRehostImminent()
++	{
++		if (TiRootActivity.isWaitingForClearedWindows()) {
++			return true;
++		}
++		if (pendingRehosts.isEmpty() || isRehostStarted) {
++			return false;
++		}
++		TiRootActivity rootActivity = TiApplication.getInstance().getRootActivity();
++		return (rootActivity != null) && rootActivity.isActivityResumed();
++	}
++
+ 	/**
+ 	 * Runs the given window open after all pending window activities have been re-created.
+ 	 * This keeps a window that is opened in the meantime, such as by a "newintent" event handler,
+@@ -177,28 +247,27 @@ public final class TiActivityWindows
+ 		if (runnable == null) {
+ 			return;
+ 		}
+-
+-		// Only wait if a re-host is about to happen. This is the case if the root activity is
+-		// resumed or if this class is in the middle of re-creating the window activities.
+-		boolean isRehostImminent = false;
+-		if (!pendingRehosts.isEmpty()) {
+-			TiRootActivity rootActivity = TiApplication.getInstance().getRootActivity();
+-			isRehostImminent = isRehostInProgress || ((rootActivity != null) && rootActivity.isActivityResumed());
+-		}
+-		if (isRehostImminent) {
++		if (isRehostImminent()) {
+ 			afterRehostRunnables.add(runnable);
+ 		} else {
+ 			runnable.run();
+ 		}
+ 	}
+ 
+-	/** Runs the waiting window opens if there is nothing left to re-host. */
++	/** Runs the waiting window opens if no re-host is about to happen. */
+ 	private static void runAfterRehostRunnablesIfDone()
+ 	{
+-		if (!pendingRehosts.isEmpty()) {
+-			return;
++		if (!isRehostImminent()) {
++			runAfterRehostRunnablesNow();
+ 		}
+-		isRehostInProgress = false;
++	}
++
++	/**
++	 * Runs the waiting window opens without a re-host. To be called when the root activity gave up
++	 * waiting for the OS to destroy the cleared window activities.
++	 */
++	static void runAfterRehostRunnablesNow()
++	{
+ 		if (afterRehostRunnables.isEmpty()) {
+ 			return;
+ 		}
+@@ -250,72 +319,90 @@ public final class TiActivityWindows
+ 	}
+ 
+ 	/**
+-	 * Re-creates the activity of the bottom-most window that was destroyed by the OS while it was
+-	 * still open. The other destroyed window activities are re-created on top of it, one at a time,
+-	 * as each re-created activity reaches its onCreate() method.
+-	 * @param activity Activity (normally the root activity) to launch the window activity from.
+-	 * @return true if a window activity was re-created.
++	 * To be called when the root activity is paused. A paused root activity means that the window
++	 * activities it started are being launched, so a later resume can start missing ones again.
++	 */
++	static void onRootActivityPaused()
++	{
++		isRehostStarted = false;
++	}
++
++	/**
++	 * Re-creates the activities of all windows that the OS destroyed while they were still open.
++	 * To be called while the root activity is resumed and no window activity is alive.
++	 * <p>
++	 * The activities are started bottom to top with a single Activity.startActivities() call, so
++	 * the OS builds the activity stack in the original order. The OS only creates the top-most
++	 * activity now. It creates each of the others when that activity becomes visible.
++	 * <p>
++	 * A window stays in the pending collection until its new activity is created. If another
++	 * intent clears the activity stack before that, then the OS drops the activities it has not
++	 * created yet without a callback. Such a window is started again by the next call.
++	 * @param activity Activity (normally the root activity) to launch the window activities from.
++	 * @return true if at least 1 window activity was started.
+ 	 */
+-	public static boolean rehostNextPendingWindow(Activity activity)
++	public static boolean rehostPendingWindows(Activity activity)
+ 	{
+ 		// Validate.
+-		if ((activity == null) || pendingRehosts.isEmpty()) {
++		if ((activity == null) || isRehostStarted) {
+ 			return false;
+ 		}
+ 
+-		// Find the bottom-most window that still needs its activity to be re-created.
+-		// Note: Window IDs are assigned in the order the windows were opened, which matches their
+-		//       order in the activity stack.
+-		PendingRehost nextToRehost = null;
++		// Fetch the windows that still need their activity to be re-created.
++		ArrayList<PendingRehost> windowsToRehost = new ArrayList<>(pendingRehosts.size());
+ 		for (int index = pendingRehosts.size() - 1; index >= 0; index--) {
+ 			PendingRehost next = pendingRehosts.get(index);
+ 			TiActivityWindow window = windowMap.get(next.windowId);
+-			if (!(window instanceof TiWindowProxy windowProxy) || !windowProxy.isPendingRehost()) {
++			if ((window instanceof TiWindowProxy windowProxy) && windowProxy.isPendingRehost()) {
++				windowsToRehost.add(next);
++			} else {
+ 				// This window was closed before it could be re-hosted. Drop it from the collection.
+ 				Log.d(TAG, "Skipping re-host of window " + next.windowId
+ 					+ ". Still registered: " + hasWindow(next.windowId), Log.DEBUG_MODE);
+ 				pendingRehosts.remove(index);
+-				continue;
+-			}
+-			if ((nextToRehost == null) || (next.windowId < nextToRehost.windowId)) {
+-				nextToRehost = next;
+ 			}
+ 		}
+-		if (nextToRehost == null) {
++		if (windowsToRehost.isEmpty()) {
+ 			runAfterRehostRunnablesIfDone();
+ 			return false;
+ 		}
+-		pendingRehosts.remove(nextToRehost);
+-		isRehostInProgress = true;
+ 
+-		// Re-create the window activity.
+-		try {
+-			Intent intent = new Intent(nextToRehost.launchIntent);
+-			intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+-			activity.startActivity(intent);
++		// Sort the windows bottom to top.
++		// Note: Window IDs are assigned in the order the windows were opened, which matches their
++		//       order in the activity stack.
++		windowsToRehost.sort((left, right) -> Integer.compare(left.windowId, right.windowId));
++		Intent[] intents = new Intent[windowsToRehost.size()];
++		for (int index = 0; index < intents.length; index++) {
++			intents[index] = new Intent(windowsToRehost.get(index).launchIntent);
++			intents[index].addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
++		}
+ 
+-			// Activities are stacked in the order they are started. So, windows that waited for
+-			// the re-host can be opened as soon as the last window activity has been started.
+-			runAfterRehostRunnablesIfDone();
+-			return true;
++		// Re-create the window activities.
++		try {
++			activity.startActivities(intents);
++			isRehostStarted = true;
+ 		} catch (Exception ex) {
+-			Log.e(TAG, "Failed to re-create window activity: " + nextToRehost.windowId, ex);
+-			TiActivityWindow window = windowMap.get(nextToRehost.windowId);
+-			removeWindow(nextToRehost.windowId);
+-			if (window instanceof TiWindowProxy windowProxy) {
+-				windowProxy.cancelPendingRehost();
++			Log.e(TAG, "Failed to re-create " + intents.length + " window activities.", ex);
++			for (PendingRehost next : windowsToRehost) {
++				TiActivityWindow window = windowMap.get(next.windowId);
++				removeWindow(next.windowId);
++				if (window instanceof TiWindowProxy windowProxy) {
++					windowProxy.cancelPendingRehost();
++				}
+ 			}
+-
+-			// Continue with the next window. Nothing else triggers it while the root stays resumed.
+-			return rehostNextPendingWindow(activity);
+ 		}
++
++		// Activities are stacked in the order they are started. So, windows that waited for the
++		// re-host can be opened now and end up on top.
++		runAfterRehostRunnablesIfDone();
++		return isRehostStarted;
+ 	}
+ 
+ 	public static void dispose()
+ 	{
+ 		pendingRehosts.clear();
+ 		afterRehostRunnables.clear();
+-		isRehostInProgress = false;
++		isRehostStarted = false;
+ 		windowMap.clear();
+ 	}
+ }
+diff --git a/android/titanium/src/java/org/appcelerator/titanium/TiBaseActivity.java b/android/titanium/src/java/org/appcelerator/titanium/TiBaseActivity.java
+index 4fbc6e79fc..24e935adb0 100644
+--- a/android/titanium/src/java/org/appcelerator/titanium/TiBaseActivity.java
++++ b/android/titanium/src/java/org/appcelerator/titanium/TiBaseActivity.java
+@@ -779,7 +779,7 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
+ 
+ 		// We must create activity proxy after incrementing the activity reference count above.
+ 		// This is because proxy needs the JS runtime to exist when created.
+-		this.activityProxy = new ActivityProxy(this);
++		this.activityProxy = createActivityProxy();
+ 
+ 		Intent intent = this.launchIntent;
+ 		if (intent != null) {
+@@ -960,21 +960,6 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
+ 			} catch (Throwable t) {
+ 				TiApplication.handleInternalException(t);
+ 			}
+-
+-			// If this window's activity was re-created after the OS destroyed it, then re-create the
+-			// next destroyed window activity on top of this one.
+-			if (window.wasActivityRehosted() && TiActivityWindows.hasPendingRehosts()) {
+-				new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+-					@Override
+-					public void run()
+-					{
+-						TiRootActivity rootActivity = getTiApp().getRootActivity();
+-						if ((rootActivity != null) && !rootActivity.isFinishing() && !rootActivity.isDestroyed()) {
+-							TiActivityWindows.rehostNextPendingWindow(rootActivity);
+-						}
+-					}
+-				}, 100);
+-			}
+ 		}
+ 		if (activityProxy != null) {
+ 			dispatchCallback(TiC.PROPERTY_ON_CREATE, null);
+@@ -1425,11 +1410,10 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
+ 
+ 	private void updateActivity()
+ 	{
+-		/**
+-		 * Set root activity to null to avoid duplication which causes the window
+-		 * to lose all it's content when the activity is recreated.
+-		 */
+-		getTiApp().setRootActivity(null);
++		// Note: Do not clear the app-wide root activity reference here. A root activity that is
++		//       recreated clears it in its onDestroy() method, right before the new instance is
++		//       created. Clearing it earlier makes "Ti.Android.rootActivity" null and closes any
++		//       window whose activity the OS destroys before the new root activity exists.
+ 		// Clearing image cache for night mode change
+ 		TiImageCache.clear();
+ 		this.recreate();
+@@ -1895,12 +1879,15 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
+ 					Log.d(TAG, "Detaching window " + windowId + " for re-host. Activity = " + this, Log.DEBUG_MODE);
+ 					TiActivityWindows.addPendingRehost(windowId, this.launchIntent);
+ 					isRehostingWindow = true;
+-
+-					// Re-create the window activity as soon as possible if the root activity is visible.
+-					rootActivity.scheduleRehostPendingWindows();
+ 				} else {
+ 					TiActivityWindows.removeWindow(windowId);
+ 				}
++
++				// Tell the root activity that 1 more window activity is gone. It re-creates the queued
++				// window activities once the OS has destroyed the last one.
++				if (hadTiWindow && isRootAlive) {
++					rootActivity.rehostPendingWindowsWhenReady();
++				}
+ 			}
+ 			TiActivitySupportHelpers.removeSupportHelper(supportHelperId);
+ 		}
+@@ -1947,7 +1934,9 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
+ 			menuHelper = null;
+ 		}
+ 		if (activityProxy != null) {
+-			activityProxy.release();
++			if (!keepActivityProxyOnDestroy(activityProxy)) {
++				activityProxy.release();
++			}
+ 			activityProxy = null;
+ 		}
+ 
+@@ -2108,6 +2097,36 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
+ 		super.finishAfterTransition();
+ 	}
+ 
++	/**
++	 * Creates the proxy that represents this activity in JavaScript.
++	 * A subclass can return an existing proxy to keep the JavaScript event listeners on it.
++	 * @return The activity proxy to use. Never null.
++	 */
++	protected ActivityProxy createActivityProxy()
++	{
++		return new ActivityProxy(this);
++	}
++
++	/**
++	 * Called by onDestroy() to ask if the given activity proxy is to be kept for a new instance of
++	 * this activity instead of being released.
++	 * @param proxy The activity proxy that is about to be released.
++	 * @return true to keep the proxy alive. The default is false.
++	 */
++	protected boolean keepActivityProxyOnDestroy(ActivityProxy proxy)
++	{
++		return false;
++	}
++
++	/**
++	 * Determines if Titanium or the Android framework called finish() on this activity.
++	 * @return false if the activity is alive or if the OS is destroying it on its own.
++	 */
++	public boolean wasFinishCalled()
++	{
++		return this.wasFinishCalled;
++	}
++
+ 	@Override
+ 	public void finishAffinity()
+ 	{
+diff --git a/android/titanium/src/java/org/appcelerator/titanium/TiRootActivity.java b/android/titanium/src/java/org/appcelerator/titanium/TiRootActivity.java
+index dc47e914cb..c717bf58e3 100644
+--- a/android/titanium/src/java/org/appcelerator/titanium/TiRootActivity.java
++++ b/android/titanium/src/java/org/appcelerator/titanium/TiRootActivity.java
+@@ -16,6 +16,7 @@ import org.appcelerator.kroll.KrollModule;
+ import org.appcelerator.kroll.KrollProxy;
+ import org.appcelerator.kroll.KrollRuntime;
+ import org.appcelerator.kroll.util.KrollAssetHelper;
++import org.appcelerator.titanium.proxy.ActivityProxy;
+ import org.appcelerator.titanium.proxy.IntentProxy;
+ import org.appcelerator.titanium.util.TiActivitySupport;
+ import org.json.JSONException;
+@@ -51,8 +52,11 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 
+ 	private static final String TAG = "TiRootActivity";
+ 
+-	/** Time to wait for the OS to finish destroying window activities before re-creating them. */
+-	private static final long REHOST_DELAY_IN_MILLISECONDS = 250;
++	/**
++	 * Longest time that window opens wait for the OS to destroy the window activities that a new
++	 * intent cleared. This is only a safety net. The re-host itself does not depend on it.
++	 */
++	private static final long CLEARED_WINDOWS_TIMEOUT_IN_MILLISECONDS = 2000;
+ 
+ 	/**
+ 	 * Set true if Titanium "ti.main.js" script is currently loaded and running.
+@@ -67,6 +71,28 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 	private boolean wasRuntimeStarted;
+ 	private boolean isDuplicateInstance;
+ 	private boolean isResumed;
++
++	/**
++	 * Set true if the OS restored this activity while the JavaScript runtime is alive, but no
++	 * window can be shown again. The app is relaunched once the OS has delivered a pending new
++	 * intent, or when this activity is resumed.
++	 */
++	private boolean isRelaunchPending;
++
++	/**
++	 * Activity proxy of a root activity that the OS destroyed in order to re-create it, such as
++	 * after a light/dark theme switch. The new instance takes it over, so that JavaScript event
++	 * listeners such as "newintent" keep working.
++	 */
++	private static ActivityProxy savedActivityProxy;
++
++	/**
++	 * Set true while the OS still has to destroy window activities that a new intent cleared.
++	 * This is static so that it survives a root activity that the OS re-creates, such as after a
++	 * light/dark theme switch.
++	 */
++	private static boolean isWaitingForClearedWindows;
++	private static final Handler clearedWindowsHandler = new Handler(Looper.getMainLooper());
+ 	private final Handler mainHandler = new Handler(Looper.getMainLooper());
+ 
+ 	static
+@@ -268,8 +294,24 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 			KrollRuntime krollRuntime = KrollRuntime.getInstance();
+ 			boolean isRuntimeActive = (krollRuntime != null) && TiRootActivity.isScriptRunning();
+ 			boolean isNotMainIntent = (newIntent == null) || !newIntent.filterEquals(mainIntent);
+-			if ((isRuntimeActive && isNotRestoringActivity) || isNotMainIntent) {
++
++			// If the OS re-creates this activity while the JavaScript runtime is alive and windows
++			// are still open, then keep the runtime and re-host the windows. This happens after a
++			// light/dark theme switch. The intent can be a non-main intent then, such as a deep link
++			// that this activity received via onNewIntent() before it was re-created.
++			// If no window can be shown again, then the app must be relaunched. This happens with the
++			// developer option "Don't keep activities", which destroys and closes every hidden window.
++			boolean isRestoringWithRuntime = isRuntimeActive && !isNotRestoringActivity;
++			boolean canRehostWindows = isRestoringWithRuntime && TiActivityWindows.hasWindowToShow();
++
++			// A restored activity can have a new intent waiting, such as a deep link. The OS delivers
++			// it after onCreate(), but not to an activity that finishes itself here. So, in that
++			// case, set this activity up normally and relaunch the app from onNewIntent() or onResume().
++			this.isRelaunchPending = isRestoringWithRuntime && !canRehostWindows && !isNotMainIntent;
++
++			if (!canRehostWindows && !this.isRelaunchPending && (isRuntimeActive || isNotMainIntent)) {
+ 				// Destroy this activity instance.
++				TiRootActivity.savedActivityProxy = null;
+ 				this.isDuplicateInstance = true;
+ 				activityOnCreate(savedInstanceState);
+ 				finish();
+@@ -364,6 +406,20 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 	@Override
+ 	protected void onNewIntent(Intent intent)
+ 	{
++		// If the app must be relaunched because the OS restored this activity without any window,
++		// then relaunch it now and hand this intent over to the new root activity.
++		if (this.isRelaunchPending) {
++			relaunchApp(intent);
++			return;
++		}
++
++		// This root activity only receives a new intent while window activities exist if the intent
++		// cleared them, such as with the FLAG_ACTIVITY_CLEAR_TOP flag. The OS destroys them later.
++		// Flag this before the "newintent" event fires, so a window opened by its handler waits.
++		if (TiActivityWindows.hasWindowActivityBeingCleared()) {
++			startWaitingForClearedWindows();
++		}
++
+ 		// Let base class handle the new intent first.
+ 		// Will update activity proxy's "intent" property and fire a Titanium "newintent" event.
+ 		super.onNewIntent(intent);
+@@ -449,8 +505,8 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 		}
+ 
+ 		// An intent with the FLAG_ACTIVITY_CLEAR_TOP flag destroys all activities above this root
+-		// activity before the intent is delivered here. Re-create their windows if this is visible.
+-		scheduleRehostPendingWindows();
++		// activity. Re-create their windows if all of them are destroyed already.
++		rehostPendingWindowsWhenReady();
+ 	}
+ 
+ 	protected void loadScript()
+@@ -523,6 +579,14 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 	{
+ 		Log.checkpoint(TAG, "checkpoint, on root activity resume. activity = " + this);
+ 
++		// If the app must be relaunched because the OS restored this activity without any window,
++		// and no new intent arrived before this resume, then relaunch it with the main intent.
++		if (this.isRelaunchPending) {
++			super.onResume();
++			relaunchApp(null);
++			return;
++		}
++
+ 		// Fire a Titanium "onIntent" event the first time the root activity was brought to the foreground.
+ 		if ((this.activityProxy != null) && (getTiApp().isRootActivityAvailable() == false)) {
+ 			Intent intent = getIntent();
+@@ -537,16 +601,73 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 
+ 		// Re-create any window activities the OS destroyed while this root activity survived.
+ 		this.isResumed = true;
+-		scheduleRehostPendingWindows();
++		rehostPendingWindowsWhenReady();
+ 	}
+ 
+ 	@Override
+ 	protected void onPause()
+ 	{
+ 		this.isResumed = false;
++		TiActivityWindows.onRootActivityPaused();
+ 		super.onPause();
+ 	}
+ 
++	/**
++	 * Closes all activities, waits for the JavaScript runtime to terminate, and then starts this
++	 * root activity again with the main intent.
++	 * @param newIntent Intent to deliver to the new root activity as a "newintent". Can be null.
++	 */
++	private void relaunchApp(Intent newIntent)
++	{
++		this.isRelaunchPending = false;
++
++		final Intent relaunchIntent = Intent.makeMainActivity(getComponentName());
++		relaunchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++		relaunchIntent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
++		relaunchIntent.setPackage(getPackageName());
++		if (newIntent != null) {
++			relaunchIntent.putExtra(TiC.EXTRA_TI_NEW_INTENT, newIntent);
++		}
++
++		// Wait for the Titanium JavaScript runtime to be terminated before relaunching.
++		KrollRuntime.addOnDisposingListener(new KrollRuntime.OnDisposingListener() {
++			@Override
++			public void onDisposing(KrollRuntime runtime)
++			{
++				KrollRuntime.removeOnDisposingListener(this);
++				relaunchIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
++				startActivity(relaunchIntent);
++			}
++		});
++		finishAffinity();
++		TiApplication.terminateActivityStack();
++	}
++
++	@Override
++	protected ActivityProxy createActivityProxy()
++	{
++		// Take over the proxy of the root activity instance that the OS destroyed to re-create it.
++		ActivityProxy proxy = TiRootActivity.savedActivityProxy;
++		TiRootActivity.savedActivityProxy = null;
++		if (proxy != null) {
++			proxy.setActivity(this);
++			proxy.setWrappedActivity(this);
++			return proxy;
++		}
++		return super.createActivityProxy();
++	}
++
++	@Override
++	protected boolean keepActivityProxyOnDestroy(ActivityProxy proxy)
++	{
++		// Keep the proxy if the OS destroys this activity to re-create it while JavaScript runs.
++		if (!isFinishing() && !this.isDuplicateInstance && TiRootActivity.isScriptRunning()) {
++			TiRootActivity.savedActivityProxy = proxy;
++			return true;
++		}
++		return false;
++	}
++
+ 	/**
+ 	 * Determines if this activity is in the foreground and can start activities.
+ 	 * @return true if between onResume() and onPause().
+@@ -556,41 +677,93 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 		return this.isResumed;
+ 	}
+ 
++	/**
++	 * Determines if this activity waits for the OS to destroy window activities that a new intent
++	 * cleared. Their windows are re-created once all of them are destroyed.
++	 * @return true if more windows are about to be queued for a re-host.
++	 */
++	static boolean isWaitingForClearedWindows()
++	{
++		return TiRootActivity.isWaitingForClearedWindows;
++	}
++
++	private static void startWaitingForClearedWindows()
++	{
++		TiRootActivity.isWaitingForClearedWindows = true;
++		clearedWindowsHandler.removeCallbacks(clearedWindowsTimeoutRunnable);
++		clearedWindowsHandler.postDelayed(clearedWindowsTimeoutRunnable, CLEARED_WINDOWS_TIMEOUT_IN_MILLISECONDS);
++	}
++
++	private static void stopWaitingForClearedWindows()
++	{
++		TiRootActivity.isWaitingForClearedWindows = false;
++		clearedWindowsHandler.removeCallbacks(clearedWindowsTimeoutRunnable);
++	}
++
++	/** Releases the waiting window opens if the OS never destroyed the cleared window activities. */
++	private static final Runnable clearedWindowsTimeoutRunnable = new Runnable() {
++		@Override
++		public void run()
++		{
++			if (TiRootActivity.isWaitingForClearedWindows) {
++				Log.w(TAG, "Gave up waiting for the OS to destroy the cleared window activities.");
++				TiRootActivity.isWaitingForClearedWindows = false;
++				TiActivityWindows.runAfterRehostRunnablesNow();
++			}
++		}
++	};
++
+ 	/**
+ 	 * Re-creates the activities of windows that the OS destroyed while this root activity survived,
+ 	 * such as when an incoming intent with the FLAG_ACTIVITY_CLEAR_TOP flag cleared all activities
+ 	 * above this one. This restores the app's UI without restarting the JavaScript runtime.
+ 	 * <p>
+-	 * Note that the OS destroys the window activities 1 at a time and can resume this root activity
+-	 * in-between. So the re-host is delayed a bit to give the OS a chance to destroy all of them
+-	 * first. Every call restarts the delay.
++	 * The OS destroys the window activities 1 at a time and can resume this root activity
++	 * in-between. So this does nothing until all of them are destroyed. It is to be called when
++	 * this activity is resumed, when it receives a new intent, and after every destroyed window
++	 * activity. The call that follows the last destroyed activity re-creates all of them.
+ 	 */
+-	public void scheduleRehostPendingWindows()
++	public void rehostPendingWindowsWhenReady()
+ 	{
+-		// Do not continue if there are no windows to re-create.
+-		if (!TiActivityWindows.hasPendingRehosts()) {
+-			return;
+-		}
+-
+-		// Delay the re-host and let the OS finish destroying the remaining window activities.
++		// Run this after the caller's lifecycle method has ended. An activity only counts as
++		// destroyed after its onDestroy() method has returned.
+ 		this.mainHandler.removeCallbacks(this.rehostPendingWindowsRunnable);
+-		this.mainHandler.postDelayed(this.rehostPendingWindowsRunnable, REHOST_DELAY_IN_MILLISECONDS);
++		this.mainHandler.post(this.rehostPendingWindowsRunnable);
+ 	}
+ 
+-	/** Re-creates the window activities after scheduleRehostPendingWindows() has been called. */
+ 	private final Runnable rehostPendingWindowsRunnable = new Runnable() {
+ 		@Override
+ 		public void run()
+ 		{
+-			// Do not continue if this activity is gone or no longer visible.
+-			if (!TiRootActivity.this.isResumed || isFinishing() || isDestroyed()) {
++			// Do not continue if this activity is gone.
++			if (isFinishing() || isDestroyed()) {
+ 				return;
+ 			}
+ 
+-			// Re-create the destroyed window activities. The remaining ones are re-created on top
+-			// of this one as each activity reaches its onCreate() method.
+-			if (TiActivityWindows.rehostNextPendingWindow(TiRootActivity.this)) {
+-				Log.i(TAG, "Re-created a window activity destroyed by the OS.");
++			// Determine if the OS still has window activities to destroy.
++			boolean isBeingCleared = TiActivityWindows.hasWindowActivityBeingCleared();
++
++			// Handle the case where there is nothing to re-create.
++			if (!TiActivityWindows.hasPendingRehosts()) {
++				if (TiRootActivity.isWaitingForClearedWindows && !isBeingCleared) {
++					// All cleared windows were closed instead. Release the waiting window opens.
++					stopWaitingForClearedWindows();
++					TiActivityWindows.runAfterRehostRunnablesNow();
++				}
++				return;
++			}
++
++			// Wait for this activity to be resumed and for the last window activity to be destroyed.
++			// Each of these events calls this again. A window whose activity is destroyed late would
++			// otherwise never be re-created, because this activity is not in the foreground by then.
++			if (!TiRootActivity.this.isResumed || isBeingCleared) {
++				return;
++			}
++
++			// Re-create all destroyed window activities with 1 call, bottom to top.
++			stopWaitingForClearedWindows();
++			if (TiActivityWindows.rehostPendingWindows(TiRootActivity.this)) {
++				Log.i(TAG, "Re-created the window activities destroyed by the OS.");
+ 				overridePendingTransition(0, 0);
+ 			}
+ 		}
+@@ -635,8 +808,11 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
+ 		// Note: Do not do this when the OS is temporarily destroying this activity (isFinishing is
+ 		//       false), because it intends to restore it later.
+ 		if (isFinishing()) {
++			TiRootActivity.savedActivityProxy = null;
++			stopWaitingForClearedWindows();
+ 			TiActivityWindows.closePendingRehosts();
+ 		}
++		this.mainHandler.removeCallbacks(this.rehostPendingWindowsRunnable);
+ 
+ 		super.onDestroy();
+ 
+diff --git a/android/titanium/src/java/org/appcelerator/titanium/proxy/TiViewProxy.java b/android/titanium/src/java/org/appcelerator/titanium/proxy/TiViewProxy.java
+index 02934695fa..0330fc4681 100644
+--- a/android/titanium/src/java/org/appcelerator/titanium/proxy/TiViewProxy.java
++++ b/android/titanium/src/java/org/appcelerator/titanium/proxy/TiViewProxy.java
+@@ -451,7 +451,13 @@ public abstract class TiViewProxy extends KrollProxy
+ 					baseActivity = (TiBaseActivity) baseActivity.getParent();
+ 				}
+ 				if (baseActivity == null || baseActivity.isDestroyed()) {
+-					baseActivity = (TiBaseActivity) TiApplication.getAppRootOrCurrentActivity();
++					// Favor the current activity. After a light/dark theme switch, the root activity
++					// keeps the old theme until the OS re-creates it, which happens later.
++					if (TiApplication.getAppCurrentActivity() instanceof TiBaseActivity currentActivity) {
++						baseActivity = currentActivity;
++					} else {
++						baseActivity = (TiBaseActivity) TiApplication.getAppRootOrCurrentActivity();
++					}
+ 				}
+ 				activity = baseActivity;
+ 
+diff --git a/android/titanium/src/java/org/appcelerator/titanium/proxy/TiWindowProxy.java b/android/titanium/src/java/org/appcelerator/titanium/proxy/TiWindowProxy.java
+index 022a38456d..bd4d396105 100644
+--- a/android/titanium/src/java/org/appcelerator/titanium/proxy/TiWindowProxy.java
++++ b/android/titanium/src/java/org/appcelerator/titanium/proxy/TiWindowProxy.java
+@@ -79,8 +79,6 @@ public abstract class TiWindowProxy extends TiViewProxy
+ 	 */
+ 	private boolean pendingRehost;
+ 
+-	/** Set true if this window's current activity was created to re-host this window. */
+-	private boolean activityRehosted;
+ 	protected boolean isFocused;
+ 	protected int[] orientationModes = null;
+ 	protected TiViewProxy tabGroup;
+@@ -387,20 +385,9 @@ public abstract class TiWindowProxy extends TiViewProxy
+ 	{
+ 		boolean isRehosting = pendingRehost;
+ 		pendingRehost = false;
+-		activityRehosted = isRehosting;
+ 		return isRehosting;
+ 	}
+ 
+-	/**
+-	 * Determines if this window's current activity was created to re-host this window after the
+-	 * Android OS destroyed its previous activity.
+-	 * @return true if the current activity is a re-host.
+-	 */
+-	public boolean wasActivityRehosted()
+-	{
+-		return activityRehosted;
+-	}
+-
+ 	/**
+ 	 * Cancels a pending re-host and closes this window.
+ 	 */
+@@ -415,6 +402,20 @@ public abstract class TiWindowProxy extends TiViewProxy
+ 		}
+ 	}
+ 
++	/**
++	 * Determines if this window's activity exists, was not destroyed by the Android OS yet, and was
++	 * not closed via finish().
++	 * @return true if this window is attached to a live activity.
++	 */
++	public boolean isWindowActivityAlive()
++	{
++		Activity windowActivity = getWindowActivity();
++		if (windowActivity instanceof TiBaseActivity baseActivity) {
++			return !baseActivity.isDestroyed() && !baseActivity.wasFinishCalled();
++		}
++		return false;
++	}
++
+ 	public void addProxyWaitingForActivity(KrollProxy waitingProxy)
+ 	{
+ 		proxiesWaitingForActivity.add(new WeakReference<>(waitingProxy));
+@@ -822,9 +823,12 @@ public abstract class TiWindowProxy extends TiViewProxy
+ 			// Use proxy's assigned "exitOnClose" property setting.
+ 			boolean exitOnClose = TiConvert.toBoolean(getProperty(TiC.PROPERTY_EXIT_ON_CLOSE), false);
+ 			intent.putExtra(TiC.INTENT_PROPERTY_FINISH_ROOT, exitOnClose);
+-		} else if (activity.isTaskRoot() || (activity == TiApplication.getInstance().getRootActivity())) {
++		} else if ((activity.isTaskRoot() || (activity == TiApplication.getInstance().getRootActivity()))
++			&& !TiActivityWindows.hasWindowWaitingForRehost()) {
+ 			// We're opening child activity from Titanium root activity. Have it exit out of app by default.
+ 			// Note: If launched via startActivityForResult(), then root activity won't be the task's root.
++			// Note: This is not the first window if re-hosted windows are below it. The OS only creates
++			//       their activities once they become visible, so the root activity is still current.
+ 			intent.putExtra(TiC.INTENT_PROPERTY_FINISH_ROOT, true);
+ 
+ 			// Set default value on first window proxy also if not already set above.

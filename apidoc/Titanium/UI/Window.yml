@@ -719,6 +719,14 @@ events:
 
   - name: close
     summary: Fired when the window is closed.
+    description: |
+        On Android, this event does not fire when the OS destroys the activity of the window and
+        creates it again. This happens after a light/dark theme switch, when memory is low, or with
+        "Don't keep activities" enabled. The window stays open in this case.
+
+        To save state before the OS destroys the activity, use the
+        [onPause](Titanium.Android.Activity.onPause) or [onStop](Titanium.Android.Activity.onStop)
+        callback of the activity.
 
   - name: focus
     summary: Fired when the window gains focus.
@@ -740,6 +748,9 @@ events:
     description: |
         The listener for this event must be defined before this window
         is opened.
+
+        On Android, this event does not fire a second time when the OS destroys the activity of the
+        window and creates it again.
 
   - name: reservedregionschange
     summary: Fired when the reserved regions of the window change, e.g. when the device is folded.
