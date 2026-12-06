@@ -316,6 +316,12 @@ public class TiRootActivity extends TiLaunchActivity implements TiActivitySuppor
 					}
 				} else {
 					// Immediately relaunch with main intent.
+					// Note: If the OS killed the app's process but kept its task, then the main intent without
+					//       CLEAR_TOP only brings the old task to the front and drops the embedded intent.
+					//       The CLEAR_TOP flag makes the OS create a new root activity that receives it.
+					if (isNotMainIntent) {
+						relaunchIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+					}
 					startActivity(relaunchIntent);
 				}
 				return;
