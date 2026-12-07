@@ -17,6 +17,9 @@
 		"mode": "release",
 		"integrity": "sha512-A0tV+fYtkpKfIF5roRTCFPtdULMFygmfWlEuuHOBjC3q4rz/mKnAsJTYBlqayC/4oYEWehj867Oh1o6vy26XHQ=="
 	},
+	"v8SnapshotDocker": {
+		"image": "debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+	},
 	"minSDKVersion": "24",
 	"compileSDKVersion": "36",
 	"vendorDependencies": {

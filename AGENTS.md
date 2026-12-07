@@ -26,4 +26,4 @@ Follow Conventional Commits (`feat:`, `fix(scope):`, `chore:`); `commitlint` enf
 - keep history squashed/clean per `CONTRIBUTING.md`.
 
 ## Security & Configuration Tips
-Use the Node.js version required by `package.json` (`vendorDependencies.node`). For Android builds, ensure `ANDROID_SDK` is set or pass SDK paths via build command arguments.
+Use the Node.js version required by `package.json` (`vendorDependencies.node`). For Android builds, ensure `ANDROID_SDK` is set or pass SDK paths via build command arguments. On macOS and Windows the Android build runs V8's Linux `mksnapshot` in Docker containers; install Docker (Docker Desktop, Colima or Podman) to get V8 snapshot support, otherwise the SDK builds without it and apps start slower.

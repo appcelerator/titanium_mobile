@@ -8,6 +8,7 @@
 import { AndroidBuilder } from '../../build/lib/android.js';
 import { Builder } from '../../build/lib/builder.js';
 import * as BuildUtils from '../../build/lib/utils.js';
+import { detectDocker, runMksnapshot as runMksnapshotInDocker } from '../../build/lib/v8-snapshot-docker.js';
 import util from 'node:util';
 import ejs from 'ejs';
 import child_process from 'node:child_process';
@@ -47,22 +48,100 @@ async function loadPackageJson() {
 }
 
 /**
+ * Runs the Linux "mksnapshot" executable of the given architecture natively. Linux hosts only.
+ * @param {String} mksnapshotPath Path to the "mksnapshot" executable.
+ * @param {String} embeddedPath Path to the V8 library's "embedded.S". Regenerated in place if it exists.
+ * @param {String} startupPath Path to the script to embed in the snapshot.
+ * @param {String} blobPath Where to write the snapshot blob. Deleted again afterwards.
+ * @returns {Promise<Buffer|null>} The snapshot blob, or null if "mksnapshot" failed.
+ */
+async function generateNativeBlob(mksnapshotPath, embeddedPath, startupPath, blobPath) {
+	// Delete existing snapshot blob.
+	await fs.remove(blobPath);
+
+	const args = [
+		'--startup_blob=' + blobPath,
+		startupPath
+	];
+
+	// Include embedded blob.
+	if (await fs.exists(embeddedPath)) {
+		args.unshift(
+			'--turbo_instruction_scheduling',
+			'--embedded_src=' + embeddedPath,
+			'--embedded_variant=Default',
+			'--no-native-code-counters',
+		);
+	}
+
+	// Generate snapshot blob.
+	try {
+		await fs.chmod(mksnapshotPath, 0o755);
+		await execFile(mksnapshotPath, args);
+	} catch (e) {
+		console.error(e);
+	}
+
+	// Load snapshot blob.
+	let blob = null;
+	if (await fs.exists(blobPath)) {
+		blob = await fs.readFile(blobPath);
+	}
+
+	// Delete snapshot blob.
+	await fs.remove(blobPath);
+	return blob;
+}
+
+/**
+ * Runs the Linux "mksnapshot" executable of the given architecture in a Docker container. Used on non-Linux hosts.
+ * @param {String} image The Docker image to run it in.
+ * @param {String} arch The V8 architecture, which is also the folder name under v8LibDirectory.
+ * @param {String} v8LibDirectory The V8 library's "libs" directory.
+ * @param {String} workDirectory Scratch directory holding "startup.js"; receives the container's output files.
+ * @returns {Promise<Buffer>} The snapshot blob. Throws if the run failed or produced an untrustworthy result.
+ */
+async function generateDockerBlob(image, arch, v8LibDirectory, workDirectory) {
+	const embeddedPath = path.join(v8LibDirectory, arch, 'embedded.S');
+	if (!await fs.exists(embeddedPath)) {
+		throw new Error(`Cannot verify the snapshot for ${arch}: "${embeddedPath}" is missing from the V8 library.`);
+	}
+
+	const outputs = await runMksnapshotInDocker({
+		image,
+		arch,
+		v8LibDirectory,
+		workDirectory,
+		log: line => console.log(`[${arch}] ${line}`)
+	});
+
+	// The embedded builtins do not depend on the startup script, so "mksnapshot" must reproduce the V8 library's
+	// "embedded.S" byte for byte. Anything else means the container ran the compiler incorrectly (an emulation
+	// bug, for instance), and V8 would load such a blob without noticing, so refuse it.
+	const [ generated, shipped ] = await Promise.all([ fs.readFile(outputs.embeddedSrcPath), fs.readFile(embeddedPath) ]);
+	if (!generated.equals(shipped)) {
+		throw new Error(`mksnapshot for ${arch} produced an "embedded.S" that differs from the V8 library's. Not using its snapshot.`);
+	}
+
+	const blob = await fs.readFile(outputs.blobPath);
+	await fs.remove(path.join(workDirectory, arch));
+	return blob;
+}
+
+/**
  * Generate snapshots locally.
+ * On Linux the V8 library's Linux "mksnapshot" executables run directly. On other hosts they run in Docker
+ * containers (see "build/lib/v8-snapshot-docker.js"); the caller has checked that Docker is available.
  * @param {String} v8SnapshotHeaderFilePath The path to save generated snapshot header.
  * @param {String} rollupFileContent Javascript content to store in snapshot.
  */
 async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
-
-	if (!isLinux) {
-		console.warn('Snapshot generation only available on linux, skipping...');
-		return;
-	}
-
 	const distTmpPath = path.join(__dirname, '..', '..', 'dist', 'tmp');
-	const startupPath = path.join(distTmpPath, 'startup.js');
+	const workDirectory = path.join(distTmpPath, 'snapshot');
+	const startupPath = path.join(isLinux ? distTmpPath : workDirectory, 'startup.js');
 
 	// Create startup.js
-	await fs.ensureDir(distTmpPath);
+	await fs.ensureDir(path.dirname(startupPath));
 	await fs.writeFile(startupPath, `this._startSnapshot = global => { ${rollupFileContent} };`);
 
 	const packageJsonData = await loadPackageJson();
@@ -77,54 +156,29 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 
 	console.log(`Found architectures ${archs.join(', ')}`);
 
-	let blobs = {};
-
-	// Generate snapshots.
-	for (const arch of archs) {
-		const mksnapshotPath = path.join(v8LibDirectory, arch, 'mksnapshot');
-		const blobPath = path.join(v8LibDirectory, arch, 'blob.bin');
-		const emboddedPath = path.join(v8LibDirectory, arch, 'embedded.S');
-
-		// Delete existing snapshot blob.
-		try {
-			await fs.unlink(blobPath);
-		} catch (e) {
-			// Do nothing...
-		}
-
-		const args = [
-			'--startup_blob=' + blobPath,
-			startupPath
-		];
-
+	const blobs = {};
+	const generateBlob = async (arch) => {
 		console.log(`Generating snapshot blob for ${arch}...`);
-
-		// Include embedded blob.
-		if (await fs.exists(emboddedPath)) {
-			args.unshift(
-				'--turbo_instruction_scheduling',
-				'--embedded_src=' + emboddedPath,
-				'--embedded_variant=Default',
-				'--no-native-code-counters',
-			);
-		}
-
-		// Generate snapshot blob.
-		try {
-			await fs.chmod(mksnapshotPath, 0o755);
-			await execFile(mksnapshotPath, args);
-		} catch (e) {
-			console.error(e);
-		}
-
-		// Load snapshot blob.
-		if (await fs.exists(blobPath)) {
-			blobs[arch] = Buffer.from(await fs.readFile(blobPath, 'binary'), 'binary');
+		const blob = isLinux
+			? await generateNativeBlob(
+				path.join(v8LibDirectory, arch, 'mksnapshot'),
+				path.join(v8LibDirectory, arch, 'embedded.S'),
+				startupPath,
+				path.join(v8LibDirectory, arch, 'blob.bin'))
+			: await generateDockerBlob(dockerImage(packageJsonData), arch, v8LibDirectory, workDirectory);
+		if (blob) {
+			blobs[arch] = blob;
 			console.log(`Generated ${arch} snapshot blob.`);
 		}
+	};
 
-		// Delete snapshot blob.
-		await fs.remove(blobPath);
+	// Generate snapshots. Containers run side by side; the native path keeps the original one-at-a-time order.
+	if (isLinux) {
+		for (const arch of archs) {
+			await generateBlob(arch);
+		}
+	} else {
+		await Promise.all(archs.map(generateBlob));
 	}
 
 	// Generate 'V8Snapshots.h' from template
@@ -132,6 +186,18 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 	await fs.writeFile(v8SnapshotHeaderFilePath, template);
 
 	console.log('Generated snapshot header.');
+}
+
+/**
+ * @param {Object} packageJsonData The parsed "titanium_mobile/android/package.json".
+ * @returns {String} The Docker image to run "mksnapshot" in. Override with TI_V8_SNAPSHOT_DOCKER_IMAGE.
+ */
+function dockerImage(packageJsonData) {
+	const image = process.env.TI_V8_SNAPSHOT_DOCKER_IMAGE || (packageJsonData.v8SnapshotDocker && packageJsonData.v8SnapshotDocker.image);
+	if (!image) {
+		throw new Error('"v8SnapshotDocker.image" is missing from android/package.json.');
+	}
+	return image;
 }
 
 /**
@@ -161,69 +227,45 @@ async function createSnapshot() {
 	const v8SnapshotHeaderFilePath = path.join(cppOutputDirPath, 'V8Snapshots.h');
 	await fs.ensureDir(cppOutputDirPath);
 
-	if (isLinux) {
+	// Linux runs the V8 library's Linux "mksnapshot" executables directly. Every other host needs Docker for them.
+	// Without Docker the SDK is still built, but its apps load "ti.main.js" from the assets on every launch
+	// instead of starting from the snapshot, so say so loudly.
+	if (!isLinux) {
+		const docker = await detectDocker();
+		if (!docker.available) {
+			const line = '='.repeat(100);
+			console.warn([
+				line,
+				'WARNING: V8 snapshots are not generated on this machine because ' + docker.reason + '.',
+				'The SDK is built without snapshot support, which makes apps start noticeably slower.',
+				'Install Docker (Docker Desktop, Colima or Podman) and build again to get snapshot support on ' + process.platform + '.',
+				line
+			].join('\n'));
+			await fs.writeFile(v8SnapshotHeaderFilePath, '// No V8 snapshot is available for this build: Docker was not available. See build log.');
+			return;
+		}
+	}
 
-		// Generate snapshots locally.
+	// Generate snapshots locally.
+	let wasSuccessful = false;
+	try {
 		await generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent);
-	} else {
+		wasSuccessful = true;
+	} catch (err) {
+		console.error(`Failed to generate snapshot: ${err}`);
+	}
 
-		// Requests our server to create snapshot of rolled-up "ti.main" in a C++ header file.
-		let wasSuccessful = false;
-		try {
-			// Post rolled-up "ti.main" script to server and obtain the V8Snapshot.h as a response.
-			console.log('Attempting to request snapshot...');
-			const snapshotUrl = 'https://v8-snapshot.titaniumsdk.com/gen';
-			const packageJsonData = await loadPackageJson();
-			const requestBody = JSON.stringify({
-				v8: packageJsonData.v8.version,
-				script: rollupFileContent
-			});
+	// Do the following if we've failed to generate snapshot header file above.
+	// Note: The C++ build will fail if file is missing. This is because it is #included in our code.
+	if (!wasSuccessful) {
 
-			const MAX_ATTEMPTS = 20; // Time-out after two minutes.
-			let attempts;
-			for (attempts = 1; attempts <= MAX_ATTEMPTS; attempts++) {
-				const response = await fetch(snapshotUrl, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: requestBody,
-					signal: AbortSignal.timeout(60 * 1000 * 5)
-				});
-
-				if (response.status === 200) {
-					console.log('Writing snapshot...');
-					await fs.writeFile(v8SnapshotHeaderFilePath, await response.text());
-					wasSuccessful = true;
-					break;
-				} else if (response.status === 202) {
-
-					// Snapshot server is still building. We need to retry later.
-					console.log('Waiting for snapshot generation...');
-					await new Promise(resolve => setTimeout(resolve, 6000));
-				} else {
-					// Give up if received an unexpected response.
-					console.error('Could not generate snapshot, skipping...');
-					break;
-				}
-			}
-			if (attempts > MAX_ATTEMPTS) {
-				console.error('Max retries exceeded fetching snapshot from server, skipping...');
-			}
-		} catch (err) {
-			console.error(`Failed to request snapshot: ${err}`);
+		// Trigger a build failure if snapshots are required. The "titanium_mobile/build" SDK build scripts set this.
+		if (process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === '1') {
+			process.exit(1);
 		}
 
-		// Do the following if we've failed to generate snapshot header file above.
-		// Note: The C++ build will fail if file is missing. This is because it is #included in our code.
-		if (!wasSuccessful) {
-
-			// Trigger a build failure if snapshots are required. The "titanium_mobile/build" SDK build scripts set this.
-			if (process.env.TI_SDK_BUILD_REQUIRES_V8_SNAPSHOTS === '1') {
-				process.exit(1);
-			}
-
-			// Generate an empty C++ header. Allows build to succeed and app will load "ti.main.js" normally instead.
-			await fs.writeFile(v8SnapshotHeaderFilePath, '// Failed to generate V8 snapshots. See build log.');
-		}
+		// Generate an empty C++ header. Allows build to succeed and app will load "ti.main.js" normally instead.
+		await fs.writeFile(v8SnapshotHeaderFilePath, '// Failed to generate V8 snapshots. See build log.');
 	}
 }
 
