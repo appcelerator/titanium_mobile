@@ -2,20 +2,43 @@
 name: Titanium.UI.Notification
 summary: A toast notification.
 description: |
-    | Android | iOS |
-    | ------- | --- |
-    | ![Android](./toast_android.png) |  |
+    A transient, non-blocking toast message. Create it with
+    <Titanium.UI.createNotification> or an Alloy **`<Notification>`** element.
 
-    A toast notification is an unobtrusive, pop-up notification that does not
-    block the UI. Use the <Titanium.UI.createNotification> method or **`<Notification>`** Alloy element
-    to create a Toast notification.
+    On iOS, `show()` automatically attaches an overlay to the owning scene's
+    visible window. The overlay passes touches through its empty areas. The
+    default position is bottom; multiple notifications form the same compressed
+    capsule stack as TiToasts. iOS 26+ uses UIKit Liquid Glass; earlier supported
+    versions use a material blur. No notification permission is required.
+    Notifications follow portrait and landscape host layout, including safe-area
+    and keyboard changes. Enable the desired orientations in the application and
+    hosting Window; the notification does not force an orientation.
 
-    On Android, by default, a toast notification appears centered on the bottom half of the screen.
-    On Windows Phone, by default, a toast notification appears over the status bar on the top part
-    of the screen.
+    `duration` accepts the SHORT/LONG constants, not milliseconds. iOS uses
+    2000/3500 milliseconds respectively. The optional iOS `timeout` property
+    overrides this in milliseconds; zero disables automatic dismissal.
+
+    On iOS a proxy can be shown again after completion, with a new event `id`.
+    Calling `show()` while it is still visible or being removed is ignored.
+    `message`, `position`, offsets (including `keyboardOffset`), margins and `glassTintOpacity` update visible
+    notifications; other options are captured at show time. Register listeners before showing. `completed` fires once per actual
+    presentation, after removal and stack rearrangement; an unused proxy emits
+    no completion. A removal already in progress keeps its first reason.
+
+    Optional iOS enhancements preserve TiToasts' UIKit styling, stack depth,
+    decelerating entrance, and delayed circular swipe action reveal. Swipe left
+    to reveal the action button or swipe fully to dismiss; tapping an open
+    capsule first closes its action. Action appearance changes do not change
+    dismissal semantics. Reduce Motion skips movement, scale and transition blur.
+
+    Android uses a native text Toast. Its gravity/margin controls are ignored
+    by Android for text toasts targeting API 30+. Its implementation currently
+    reads `offsetX`/`offsetY`, whereas this API documents `xOffset`/`yOffset`.
+    These Android inconsistencies are recorded in the SDK maintainer document
+    `maintainer-docs/ios-notification.md`; Android behavior is unchanged.
 extends: Titanium.Proxy
-since: "0.8"
-platforms: [android]
+since: {android: "0.8", iphone: "14.1.0", ipad: "14.1.0"}
+platforms: [android, iphone, ipad]
 examples:
   - title: Simple Toast Notification
     example: |
@@ -36,21 +59,26 @@ examples:
         index.xml
         ``` xml
         <Alloy>
-            <Window>
-                <Notification id="toast" platform="android" message="Please Stand By" duration="Ti.UI.NOTIFICATION_DURATION_LONG" />
-            </Window>
+            <Window id="window" />
+            <Notification id="toast" message="Please Stand By" duration="Ti.UI.NOTIFICATION_DURATION_LONG" />
         </Alloy>
         ```
 
         index.js
         ``` js
-        $.index.open();
-        $.toast.show();
+        $.window.addEventListener('open', function () {
+            $.toast.show();
+        });
+        $.window.open();
         ```
 
 methods:
 - name: show
   summary: Show the notification.
+- name: hide
+  summary: Dismiss a visible iOS notification; has no effect before showing or after completion.
+  platforms: [iphone, ipad]
+  since: "14.1.0"
 properties:
   - name: message
     summary: Notification text to display.
@@ -67,22 +95,194 @@ properties:
     platforms: [android]
     since: "5.4.0"
   - name: xOffset
-    summary: X offset from the default position, in pixels.
+    summary: X offset from the default position.
+    description: |
+        Android documents pixels (see the offset naming inconsistency above).
+        iOS uses logical points; positive values move right. Horizontal placement
+        is constrained to the host safe area.
     type: Number
     default: 0
   - name: yOffset
-    summary: Y offset from the default position, in pixels.
+    summary: Y offset from the default position.
+    description: |
+        Android documents pixels (see the offset naming inconsistency above).
+        iOS uses logical points; positive values move inward from the chosen
+        top/bottom edge. Placement is constrained to the available safe area.
     type: Number
     default: 0
   - name: horizontalMargin
     summary: Horizontal placement of the notification, *as a fraction of the screen width*.
     description: Useful values range from -0.5 (far left) to 0.5 (far right). A value
-        of zero indicates default placement.
+        of zero indicates default placement. On iOS this adds an offset equal to
+        the value multiplied by the host width.
     type: Number
     default: 0
   - name: verticalMargin
     summary: Vertical placement of the notification, *as a fraction of the screen height*.
     description: Useful values range from -0.5 (top) to 0.5 (bottom). A value
-        of zero indicates default placement.
+        of zero indicates default placement. On iOS positive values move inward
+        from the chosen edge, by this fraction of the host height.
     type: Number
     default: 0
+  - name: window
+    summary: "Optional explicit host window; otherwise use the proxy owning scene and visible window."
+    type: Titanium.UI.Window
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: position
+    summary: "Top or bottom safe-area placement. Unknown values use bottom."
+    type: String
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: bottom
+  - name: title
+    summary: "Optional primary line; message-only notifications center their message vertically."
+    type: String
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: symbol
+    summary: "Leading SF Symbol name."
+    type: String
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: checkmark.circle.fill
+  - name: symbolWeight
+    summary: "SF Symbol weight for the leading symbol."
+    description: |
+        Accepts ultraLight, thin, light, regular, medium, semibold, bold, heavy,
+        or black (case-insensitive). Omitted, null, or invalid values preserve
+        the system configuration. Applied on the next show; does not change
+        the symbol's size, color, or scale.
+    type: String
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: tintColor
+    summary: "Leading symbol and subtle capsule wash color; defaults to system green."
+    type: [String, Titanium.UI.Color]
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: actionSymbol
+    summary: "Swipe-action SF Symbol. Unavailable names fall back to checkmark."
+    type: String
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: checkmark
+  - name: actionSymbolWeight
+    summary: "SF Symbol weight for the swipe-action symbol."
+    description: |
+        Accepts ultraLight, thin, light, regular, medium, semibold, bold, heavy,
+        or black (case-insensitive). Omitted, null, or invalid values preserve
+        the system configuration. Applied on the next show; does not change
+        the symbol's size, color, or scale.
+    type: String
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: actionBackgroundColor
+    summary: "Swipe-action background color; defaults to system red."
+    type: [String, Titanium.UI.Color]
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: actionSymbolColor
+    summary: "Swipe-action symbol color; defaults to white. Uses single-color template rendering."
+    type: [String, Titanium.UI.Color]
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: dismissOnClick
+    summary: "Dismiss after firing click when the closed capsule is tapped."
+    type: Boolean
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: false
+  - name: timeout
+    summary: "Explicit milliseconds overriding duration; 0 disables auto-dismiss. Clamped to 0–86400000."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: toastWidth
+    summary: "Capsule width in points, bounded by the available host width. Capsule height remains 65 points."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 310
+  - name: topOffset
+    summary: "Additional spacing in points from the top safe-area edge; nonnegative."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 0
+  - name: bottomOffset
+    summary: "Spacing in points from the bottom safe-area edge; nonnegative."
+    description: |
+        Applies to bottom notifications when a docked keyboard is hidden. Also
+        supplies the keyboard gap when `keyboardOffset` is omitted. Updates live.
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 0
+  - name: keyboardOffset
+    summary: "Spacing in points above a docked keyboard for bottom notifications; nonnegative."
+    description: |
+        While a docked keyboard overlaps the host, this replaces `bottomOffset`
+        rather than adding to it. Omit or clear this value to follow `bottomOffset`.
+        An explicit zero puts the stack directly above the keyboard. Negative
+        values are clamped to zero. Updates live without restarting the toast.
+        Does not affect top notifications or floating/undocked keyboards.
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+  - name: glassTintOpacity
+    summary: "Neutral glass tint opacity, clamped to 0–1."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 0
+  - name: softBackground
+    summary: "Soft material fade at the active stack edge."
+    type: Boolean
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: true
+  - name: entranceDuration
+    summary: "Entrance duration in milliseconds, clamped to 0–3000; 0 disables the entrance."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 450
+  - name: entranceScale
+    summary: "Starting entrance scale, clamped to 0.5–1."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 0.9
+  - name: entranceBounce
+    summary: "Entrance overshoot, clamped to 0–1; 0.5 adds a subtle bounce."
+    type: Number
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    default: 0
+events:
+  - name: click
+    summary: Fired when a closed iOS capsule is tapped; action taps and swipes do not fire click.
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    properties:
+      - name: id
+        summary: Unique identifier for this presentation.
+        type: String
+      - name: notification
+        summary: The reusable notification proxy.
+        type: Titanium.UI.Notification
+  - name: completed
+    summary: Fired once after an iOS presentation has been removed.
+    platforms: [iphone, ipad]
+    since: "14.1.0"
+    properties:
+      - name: id
+        summary: Unique identifier for the removed presentation.
+        type: String
+      - name: notification
+        summary: The reusable notification proxy.
+        type: Titanium.UI.Notification
+      - name: reason
+        summary: "Removal reason: programmatic, timeout, action, swipe, click, windowClosed, detached, or background."
+        type: String

@@ -1,0 +1,14 @@
+<Alloy>
+    <Window id="window" title="SDK Notifications" onClose="cleanup">
+        <View id="controls">
+            <Label id="intro" text="The SDK manages the toast overlay." />
+            <Button title="Show notification" onClick="showNotification" />
+            <Button title="Move top / bottom" onClick="moveNotification" />
+            <Button title="Dismiss notification" onClick="hideNotification" />
+            <Label id="events" text="Events appear here." />
+        </View>
+    </Window>
+    <Notification id="toast" message="Your changes have been saved."
+        bottomOffset="12" keyboardOffset="24"
+        duration="Ti.UI.NOTIFICATION_DURATION_LONG" />
+</Alloy>
