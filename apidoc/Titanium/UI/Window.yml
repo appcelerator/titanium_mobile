@@ -894,9 +894,17 @@ properties:
         to the screen areas consumed by the status bar, navigation bar, toolbar and tab bar.
 
         The default behavior assumes that this is false. Must be specified before **opening** the window.
+
+        On Android, this property only applies to the window of a <Titanium.UI.Tab> in a
+        <Titanium.UI.TabGroup> that uses a floating bottom navigation with `experimental: true`.
+        The floating bottom navigation overlays the window. When the value is true, each
+        <Titanium.UI.ScrollView>, <Titanium.UI.ListView> and <Titanium.UI.TableView> below the bottom
+        navigation gets the covered height as bottom padding. The content still scrolls below the
+        bottom navigation, and you can scroll the last item above it. To add the space yourself, read
+        the covered height from <Titanium.UI.Window.safeAreaPadding>.
     type: Boolean
-    platforms: [iphone, ipad, macos]
-    since: {iphone: "3.1.3", ipad: "3.1.3", macos: "9.2.0"}
+    default: false
+    since: {android: "14.1.0", iphone: "3.1.3", ipad: "3.1.3", macos: "9.2.0"}
 
   - name: extendSafeArea
     summary: |

@@ -16,14 +16,19 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.core.widget.NestedScrollView;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.badge.BadgeDrawable;
 import com.google.android.material.bottomnavigation.BottomNavigationMenuView;
@@ -48,6 +53,7 @@ import org.appcelerator.titanium.util.TiUIHelper;
 import org.appcelerator.titanium.view.TiUIView;
 
 import java.util.ArrayList;
+import java.util.WeakHashMap;
 
 import ti.modules.titanium.ui.TabGroupProxy;
 import ti.modules.titanium.ui.TabProxy;
@@ -59,6 +65,7 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 {
 
 	protected final static String TAG = "TiUIBottomNavigation";
+	private final static String PROPERTY_AUTO_ADJUST_SCROLL_VIEW_INSETS = "autoAdjustScrollViewInsets";
 	private int currentlySelectedIndex = -1;
 	private int lastNightMode = -1;
 	private ArrayList<MenuItem> mMenuItemsArray;
@@ -66,6 +73,9 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 	private FrameLayout centerView;
 	private BottomNavigationView bottomNavigation;
 	private ArrayList<Object> tabsArray = new ArrayList<Object>();
+	// Scrollable views that received extra bottom padding for the floating tab bar,
+	// mapped to the bottom padding they had before.
+	private final WeakHashMap<View, Integer> adjustedScrollViews = new WeakHashMap<>();
 
 	public TiUIBottomNavigation(TabGroupProxy proxy, TiBaseActivity activity)
 	{
@@ -185,6 +195,11 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 			bottomNavigation.setOnItemSelectedListener(this);
 			activity.setLayout(layout);
 
+			// Provide the tab bar as a bottom inset, so that a window beneath a floating tab bar
+			// can read the covered height from its "safeAreaPadding" property.
+			bottomNavigation.addOnLayoutChangeListener(
+				(view, l, t, r, b, oldL, oldT, oldR, oldB) -> insetsProvider.setBottomBasedOn(view));
+
 			if (proxy.hasPropertyAndNotNull(TiC.PROPERTY_PADDING_LEFT)
 				|| proxy.hasPropertyAndNotNull(TiC.PROPERTY_PADDING_RIGHT)
 				|| proxy.hasPropertyAndNotNull(TiC.PROPERTY_PADDING_BOTTOM)) {
@@ -259,11 +274,91 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 					RelativeLayout.LayoutParams paramsCenter
 						= (RelativeLayout.LayoutParams) centerView.getLayoutParams();
 					paramsCenter.removeRule(RelativeLayout.ABOVE);
+
+					// The tab bar now overlays the tab's window. Pad the window's scrollable views
+					// so that their last item can scroll above the tab bar, if the window asks for it.
+					layout.getViewTreeObserver().addOnGlobalLayoutListener(this::updateScrollViewInsets);
 				}
 			}
 
 		} catch (Exception ex) {
 			Log.e(TAG, "XML resources could not be found!!!" + ex.getMessage());
+		}
+	}
+
+	@Override
+	public View getTabContentView()
+	{
+		return centerView;
+	}
+
+	/**
+	 * Adds the height covered by the floating tab bar as bottom padding to the vertically
+	 * scrollable views of the selected tab's window. The content still scrolls beneath the tab bar,
+	 * but its end can be scrolled above it. Only applies to windows which have the
+	 * "autoAdjustScrollViewInsets" property set true. Removes the padding again otherwise.
+	 */
+	private void updateScrollViewInsets()
+	{
+		if ((centerView == null) || (bottomNavigation == null)) {
+			return;
+		}
+
+		boolean isEnabled = false;
+		if ((currentlySelectedIndex >= 0) && (currentlySelectedIndex < tabsArray.size())) {
+			Object window = ((TabProxy) tabsArray.get(currentlySelectedIndex)).getProperty(TiC.PROPERTY_WINDOW);
+			if (window instanceof TiWindowProxy windowProxy) {
+				isEnabled = TiConvert.toBoolean(
+					windowProxy.getProperty(PROPERTY_AUTO_ADJUST_SCROLL_VIEW_INSETS), false);
+			}
+		}
+		if (!isEnabled && adjustedScrollViews.isEmpty()) {
+			return;
+		}
+
+		// Fetch the tab bar's top edge in the window. Ignore the translation of its show/hide animation.
+		int barTop = Integer.MAX_VALUE;
+		if (isEnabled && (bottomNavigation.getVisibility() == View.VISIBLE)) {
+			int[] location = new int[2];
+			bottomNavigation.getLocationInWindow(location);
+			barTop = location[1] - (int) bottomNavigation.getTranslationY();
+		}
+		updateScrollViewInsets(centerView, barTop);
+	}
+
+	private void updateScrollViewInsets(ViewGroup parent, int barTop)
+	{
+		int[] location = new int[2];
+		for (int i = 0; i < parent.getChildCount(); i++) {
+			View child = parent.getChildAt(i);
+			boolean isScrollable = (child instanceof NestedScrollView) || (child instanceof ScrollView);
+			if (child instanceof RecyclerView recyclerView) {
+				RecyclerView.LayoutManager manager = recyclerView.getLayoutManager();
+				isScrollable = (manager != null) && manager.canScrollVertically();
+			}
+			if (!isScrollable) {
+				if (child instanceof ViewGroup viewGroup) {
+					updateScrollViewInsets(viewGroup, barTop);
+				}
+				continue;
+			}
+
+			// Calculate how much of the scrollable view is covered by the tab bar.
+			child.getLocationInWindow(location);
+			int inset = Math.max(location[1] + child.getHeight() - barTop, 0);
+			Integer basePadding = adjustedScrollViews.get(child);
+			if (basePadding == null) {
+				if (inset <= 0) {
+					continue;
+				}
+				basePadding = child.getPaddingBottom();
+				adjustedScrollViews.put(child, basePadding);
+				((ViewGroup) child).setClipToPadding(false);
+			}
+			if (child.getPaddingBottom() != (basePadding + inset)) {
+				child.setPadding(
+					child.getPaddingLeft(), child.getPaddingTop(), child.getPaddingRight(), basePadding + inset);
+			}
 		}
 	}
 

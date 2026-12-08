@@ -172,6 +172,16 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 	 */
 	public abstract void onViewSizeAvailable(Runnable runnable);
 
+	/**
+	 * Gets the view which hosts the windows of the tabs.
+	 * A tab's window uses it to calculate its "safeAreaPadding" before the window has its own layout.
+	 * @return Returns the container view. Returns null if not available.
+	 */
+	public View getTabContentView()
+	{
+		return getNativeView();
+	}
+
 	// region protected fields
 	protected final static String TAG = "TiUIAbstractTabGroup";
 	protected static final String WARNING_LAYOUT_MESSAGE =
