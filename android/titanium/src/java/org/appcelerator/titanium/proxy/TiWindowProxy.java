@@ -52,6 +52,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.ViewParent;
 
+import ti.modules.titanium.ui.widget.tabgroup.TiUIAbstractTabGroup;
+
 @Kroll.proxy(propertyAccessors = {
 	TiC.PROPERTY_EXIT_ON_CLOSE,
 	TiC.PROPERTY_FULLSCREEN,
@@ -579,7 +581,9 @@ public abstract class TiWindowProxy extends TiViewProxy
 			// Note: Don't use this window's content view because if its tab is not currently selected,
 			//       then this window's view coordinates will be offscreen and won't intersect safe-area.
 			TiUIView uiView = this.tabGroup.peekView();
-			if (uiView != null) {
+			if (uiView instanceof TiUIAbstractTabGroup tabGroupView) {
+				contentView = tabGroupView.getTabContentView();
+			} else if (uiView != null) {
 				contentView = uiView.getNativeView();
 			}
 		}
