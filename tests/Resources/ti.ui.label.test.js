@@ -34,6 +34,32 @@ describe('Titanium.UI.Label', function () {
 		should(label.apiName).be.eql('Ti.UI.Label');
 	});
 
+	it.ios('renders nine system font weights and treats normal as regular', function (finish) {
+		const weights = [ 'ultralight', 'thin', 'light', 'regular', 'medium', 'semibold', 'bold', 'heavy', 'black', 'normal' ];
+		const labels = weights.map(fontWeight => Ti.UI.createLabel({
+			text: 'Hamburgefonts',
+			font: { fontSize: 24, fontWeight },
+			width: 220,
+			height: 36,
+			color: 'black',
+			backgroundColor: 'white'
+		}));
+		win = Ti.UI.createWindow({ layout: 'vertical', extendSafeArea: false });
+		win.add(labels);
+		win.addEventListener('postlayout', function listener () {
+			win.removeEventListener('postlayout', listener);
+			try {
+				const images = labels.map(label => Ti.Utils.base64encode(label.toImage()).text);
+				should(new Set(images.slice(0, -1)).size).eql(9);
+				should(images[9]).eql(images[3]);
+			} catch (error) {
+				return finish(error);
+			}
+			finish();
+		});
+		win.open();
+	});
+
 	describe('.maxLines', () => {
 		it('is a Number', () => {
 			const label = Ti.UI.createLabel({

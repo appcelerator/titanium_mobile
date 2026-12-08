@@ -85,13 +85,13 @@ properties:
     type: [ Number, String ]
     default: 15px
   - name: fontWeight
-    summary: |
-        Font weight. Valid values are "bold", "semibold", "normal", "thin",
-        "light" and "ultralight".
+    summary: The weight of the font.
     description: |
-        The "semibold", "thin", "light" and "ultralight" weights are recognized
-        on iOS only. "thin", "light" and "ultralight" are only available on iOS 8.2
-        and later.
+        On iOS, the system font supports `ultralight`, `thin`, `light`, `regular`,
+        `medium`, `semibold`, `bold`, `heavy`, and `black`. Omit `fontFamily` to
+        use the system font. On iOS, `normal` is an alias for `regular`.
+
+        On Android, use `normal` or `bold`.
     type: String
     default: normal
   - name: fontStyle
