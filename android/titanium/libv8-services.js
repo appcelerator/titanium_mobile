@@ -8,7 +8,7 @@
 import { AndroidBuilder } from '../../build/lib/android.js';
 import { Builder } from '../../build/lib/builder.js';
 import * as BuildUtils from '../../build/lib/utils.js';
-import { concurrencyLimit, installSnapshotTools, isEmulationSupported, mapLimit, runMksnapshot } from '../../build/lib/v8-snapshot-emulation.js';
+import { installSnapshotTools, isEmulationSupported, runMksnapshots } from '../../build/lib/v8-snapshot-emulation.js';
 import util from 'node:util';
 import ejs from 'ejs';
 import child_process from 'node:child_process';
@@ -94,39 +94,51 @@ async function generateNativeBlob(mksnapshotPath, embeddedPath, startupPath, blo
 }
 
 /**
- * Runs the Linux "mksnapshot" executable of the given architecture under emulation. Used on non-Linux hosts.
+ * Runs the Linux "mksnapshot" executables of the given architectures under emulation, all in one emulated Linux
+ * guest. Used on non-Linux hosts.
  * @param {String} toolsDir Path to the extracted snapshot tools bundle.
- * @param {String} arch The V8 architecture, for logging.
- * @param {String} mksnapshotPath Path to the Linux "mksnapshot" executable.
- * @param {String} embeddedPath Path to the V8 library's "embedded.S". Used to verify the emulation, left untouched.
- * @param {String} startupPath Path to the script to embed in the snapshot.
+ * @param {String[]} archs The V8 architectures, as named by the V8 library's "libs" sub-directories.
+ * @param {String} v8LibDirectory Path to the V8 library's "libs" directory holding one directory per architecture.
+ * @param {String} startupPath Path to the script to embed in the snapshots.
  * @param {String} outputDir Scratch directory for the emulator's output files. Deleted afterwards.
- * @returns {Promise<Buffer>} The snapshot blob. Throws if emulation failed or produced an untrustworthy result.
+ * @returns {Promise<Object<String, Buffer>>} The snapshot blobs by architecture. Throws if emulation failed or
+ *   produced an untrustworthy result for any of them.
  */
-async function generateEmulatedBlob(toolsDir, arch, mksnapshotPath, embeddedPath, startupPath, outputDir) {
-	if (!await fs.exists(embeddedPath)) {
-		throw new Error(`Cannot verify emulated snapshot for ${arch}: "${embeddedPath}" is missing from the V8 library.`);
+async function generateEmulatedBlobs(toolsDir, archs, v8LibDirectory, startupPath, outputDir) {
+	const jobs = [];
+	for (const arch of archs) {
+		const embeddedPath = path.join(v8LibDirectory, arch, 'embedded.S');
+		if (!await fs.exists(embeddedPath)) {
+			throw new Error(`Cannot verify emulated snapshot for ${arch}: "${embeddedPath}" is missing from the V8 library.`);
+		}
+		jobs.push({
+			arch,
+			mksnapshotPath: path.join(v8LibDirectory, arch, 'mksnapshot'),
+			outputDir: path.join(outputDir, arch),
+			embeddedPath
+		});
 	}
 
-	const outputs = await runMksnapshot({
+	const outputs = await runMksnapshots({
 		toolsDir,
-		mksnapshotPath,
 		startupJsPath: startupPath,
-		outputDir,
-		log: line => console.log(`[${arch}] ${line}`)
+		jobs,
+		log: line => console.log(line)
 	});
 
 	// The embedded builtins do not depend on the startup script, so "mksnapshot" must reproduce the V8 library's
 	// "embedded.S" byte for byte. Anything else means the emulator ran the compiler incorrectly, and V8 would load
 	// such a blob without noticing, so refuse it.
-	const [ generated, shipped ] = await Promise.all([ fs.readFile(outputs.embeddedSrcPath), fs.readFile(embeddedPath) ]);
-	if (!generated.equals(shipped)) {
-		throw new Error(`Emulated mksnapshot for ${arch} produced an "embedded.S" that differs from the V8 library's. Not using its snapshot.`);
+	const blobs = {};
+	for (const job of jobs) {
+		const [ generated, shipped ] = await Promise.all([ fs.readFile(outputs[job.arch].embeddedSrcPath), fs.readFile(job.embeddedPath) ]);
+		if (!generated.equals(shipped)) {
+			throw new Error(`Emulated mksnapshot for ${job.arch} produced an "embedded.S" that differs from the V8 library's. Not using its snapshot.`);
+		}
+		blobs[job.arch] = await fs.readFile(outputs[job.arch].blobPath);
 	}
-
-	const blob = await fs.readFile(outputs.blobPath);
 	await fs.remove(outputDir);
-	return blob;
+	return blobs;
 }
 
 /**
@@ -156,7 +168,7 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 
 	console.log(`Found architectures ${archs.join(', ')}`);
 
-	// Fetch the emulator assets (kernel, glibc) when we cannot run the Linux executables directly.
+	// Fetch the emulator and its assets (kernel, glibc) when we cannot run the Linux executables directly.
 	let toolsDir = null;
 	if (!isLinux) {
 		if (!packageJsonData.v8SnapshotTools) {
@@ -165,29 +177,23 @@ async function generateSnapshot(v8SnapshotHeaderFilePath, rollupFileContent) {
 		toolsDir = await installSnapshotTools(packageJsonData.v8SnapshotTools);
 	}
 
-	const blobs = {};
-	const generateBlob = async (arch) => {
-		const mksnapshotPath = path.join(v8LibDirectory, arch, 'mksnapshot');
-		const embeddedPath = path.join(v8LibDirectory, arch, 'embedded.S');
-
-		console.log(`Generating snapshot blob for ${arch}...`);
-		const blob = toolsDir
-			? await generateEmulatedBlob(toolsDir, arch, mksnapshotPath, embeddedPath, startupPath, path.join(distTmpPath, 'snapshot', arch))
-			: await generateNativeBlob(mksnapshotPath, embeddedPath, startupPath, path.join(v8LibDirectory, arch, 'blob.bin'));
-		if (blob) {
-			blobs[arch] = blob;
+	let blobs = {};
+	if (toolsDir) {
+		// One emulated guest runs all of them, one after the other.
+		blobs = await generateEmulatedBlobs(toolsDir, archs, v8LibDirectory, startupPath, path.join(distTmpPath, 'snapshot'));
+		for (const arch of archs) {
 			console.log(`Generated ${arch} snapshot blob.`);
 		}
-	};
-
-	// Generate snapshots. Emulated runs take a minute or two each, so run some of them side by side.
-	if (toolsDir) {
-		const jobs = concurrencyLimit();
-		console.log(`Emulating mksnapshot, ${jobs} at a time...`);
-		await mapLimit(archs, jobs, generateBlob);
 	} else {
 		for (const arch of archs) {
-			await generateBlob(arch);
+			console.log(`Generating snapshot blob for ${arch}...`);
+			const mksnapshotPath = path.join(v8LibDirectory, arch, 'mksnapshot');
+			const embeddedPath = path.join(v8LibDirectory, arch, 'embedded.S');
+			const blob = await generateNativeBlob(mksnapshotPath, embeddedPath, startupPath, path.join(v8LibDirectory, arch, 'blob.bin'));
+			if (blob) {
+				blobs[arch] = blob;
+				console.log(`Generated ${arch} snapshot blob.`);
+			}
 		}
 	}
 
@@ -237,7 +243,7 @@ async function createSnapshot() {
 		}
 	} else {
 
-		// Hosts we cannot emulate on (Windows): request our server to create the snapshot header file.
+		// Hosts we cannot emulate on: request our server to create the snapshot header file.
 		console.warn('Local V8 snapshot generation is not supported on this host, requesting it from the snapshot server...');
 		try {
 			// Post rolled-up "ti.main" script to server and obtain the V8Snapshot.h as a response.

@@ -9,13 +9,10 @@ import { expect } from 'chai';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import {
-	blinkPath,
-	concurrencyLimit,
 	createCpioArchive,
 	elfClassOf,
 	guestScript,
-	hostId,
-	mapLimit,
+	isEmulationSupported,
 	mksnapshotArgs,
 	SerialProtocol
 } from '../lib/v8-snapshot-emulation.js';
@@ -33,55 +30,9 @@ describe('v8-snapshot-emulation', () => {
 		});
 	});
 
-	describe('blinkPath', () => {
-		it('points at the checked-in binary for this host', () => {
-			expect(hostId()).to.equal(`${process.platform}-${process.arch}`);
-			expect(blinkPath().replace(/\\/g, '/')).to.match(new RegExp(`/support/android/blink/${hostId()}/blink$`));
-		});
-	});
-
-	describe('concurrencyLimit', () => {
-		afterEach(() => {
-			delete process.env.TI_V8_SNAPSHOT_JOBS;
-		});
-
-		it('is at least 1 and at most 4', () => {
-			expect(concurrencyLimit()).to.be.within(1, 4);
-		});
-
-		it('honours TI_V8_SNAPSHOT_JOBS', () => {
-			process.env.TI_V8_SNAPSHOT_JOBS = '7';
-			expect(concurrencyLimit()).to.equal(7);
-			process.env.TI_V8_SNAPSHOT_JOBS = 'nope';
-			expect(concurrencyLimit()).to.be.within(1, 4);
-		});
-	});
-
-	describe('mapLimit', () => {
-		it('keeps results in order and never exceeds the limit', async () => {
-			let running = 0;
-			let peak = 0;
-			const results = await mapLimit([ 30, 5, 20, 1, 10 ], 2, async (delay) => {
-				running++;
-				peak = Math.max(peak, running);
-				await new Promise(resolve => setTimeout(resolve, delay));
-				running--;
-				return delay * 2;
-			});
-			expect(results).to.deep.equal([ 60, 10, 40, 2, 20 ]);
-			expect(peak).to.equal(2);
-		});
-
-		it('rejects when a call fails', async () => {
-			let error;
-			try {
-				await mapLimit([ 1, 2 ], 1, async (item) => {
-					throw new Error(`item ${item}`);
-				});
-			} catch (err) {
-				error = err;
-			}
-			expect(error).to.be.an('error').with.property('message', 'item 1');
+	describe('isEmulationSupported', () => {
+		it('is true wherever Node.js has WebAssembly', () => {
+			expect(isEmulationSupported()).to.equal(true);
 		});
 	});
 
@@ -148,16 +99,24 @@ describe('v8-snapshot-emulation', () => {
 	});
 
 	describe('guestScript', () => {
-		it('runs mksnapshot through the bundled loader and streams each output file between markers', () => {
-			const script = guestScript([ '--startup_blob=/out/blob.bin', '/ti/startup.js' ], [ 'embedded.S', 'blob.bin' ]);
+		it('runs every mksnapshot through the loader of its ELF class and streams each output file between markers', () => {
+			const script = guestScript([
+				{ arch: 'arm', bits: 32, args: [ '--startup_blob=/out/arm/blob.bin', '/ti/startup.js' ] },
+				{ arch: 'arm64', bits: 64, args: [ '--startup_blob=/out/arm64/blob.bin', '/ti/startup.js' ] }
+			], [ 'embedded.S', 'blob.bin' ]);
 			expect(script).to.match(/^#!\/bin\/sh\n/);
-			expect(script).to.include('/ti/lib/ld-linux.so.2 --library-path /ti/lib /ti/mksnapshot \'--startup_blob=/out/blob.bin\' \'/ti/startup.js\'');
 			expect(script).to.include('echo TI_BOOTED');
-			expect(script).to.include('echo "TI_RESULT rc=$RC"');
-			expect(script).to.include('echo "TI_FILE embedded.S $(');
-			expect(script).to.include('echo "TI_FILE blob.bin $(');
+			expect(script).to.include('/ti/lib/i386/ld-linux.so.2 --library-path /ti/lib/i386 /ti/arm/mksnapshot \'--startup_blob=/out/arm/blob.bin\' \'/ti/startup.js\'');
+			expect(script).to.include('/ti/lib/x86_64/ld-linux-x86-64.so.2 --library-path /ti/lib/x86_64 /ti/arm64/mksnapshot \'--startup_blob=/out/arm64/blob.bin\' \'/ti/startup.js\'');
+			expect(script).to.include('echo "TI_RESULT arm rc=$RC"');
+			expect(script).to.include('echo "TI_RESULT arm64 rc=$RC"');
+			expect(script).to.include('echo "TI_FILE arm/embedded.S $(');
+			expect(script).to.include('echo "TI_FILE arm/blob.bin $(');
+			expect(script).to.include('echo "TI_FILE arm64/embedded.S $(');
 			expect(script).to.include('| $B base64');
 			expect(script).to.include('echo TI_EOF');
+			// The 32-bit run must finish before the 64-bit one starts.
+			expect(script.indexOf('TI_RESULT arm ')).to.be.below(script.indexOf('/ti/arm64/mksnapshot'));
 			expect(script).to.include('echo TI_DONE');
 			expect(script.trimEnd().split('\n').pop()).to.equal('$B poweroff -f');
 		});
@@ -185,7 +144,7 @@ describe('v8-snapshot-emulation', () => {
 			const events = { files: new Map(), lines: [], results: [], done: 0 };
 			const protocol = new SerialProtocol({
 				onFile: (name, data) => events.files.set(name, data),
-				onResult: rc => events.results.push(rc),
+				onResult: (arch, rc) => events.results.push([ arch, rc ]),
 				onDone: () => events.done++,
 				onLine: line => events.lines.push(line)
 			});
@@ -198,31 +157,34 @@ describe('v8-snapshot-emulation', () => {
 			const lines = [
 				'TI_BOOTED',
 				'Loading script for embedding: /ti/startup.js',
-				'TI_RESULT rc=0',
-				...encode('embedded.S', Buffer.from('.byte 0x00\n'.repeat(1000))),
-				...encode('blob.bin', payload),
+				'TI_RESULT arm rc=0',
+				...encode('arm/embedded.S', Buffer.from('.byte 0x00\n'.repeat(1000))),
+				...encode('arm/blob.bin', payload),
+				'TI_RESULT arm64 rc=0',
+				...encode('arm64/blob.bin', Buffer.from('x')),
 				'TI_DONE'
 			];
 			// Feed it byte by byte with CRLF line endings, as a tty would.
 			for (const byte of Buffer.from(lines.join('\r\n') + '\r\n')) {
 				protocol.feedByte(byte);
 			}
-			expect(events.results).to.deep.equal([ 0 ]);
+			expect(events.results).to.deep.equal([ [ 'arm', 0 ], [ 'arm64', 0 ] ]);
 			expect(events.done).to.equal(1);
 			expect(events.lines).to.deep.equal([ 'TI_BOOTED', 'Loading script for embedding: /ti/startup.js' ]);
-			expect(events.files.get('embedded.S').toString()).to.equal('.byte 0x00\n'.repeat(1000));
-			expect(Buffer.compare(events.files.get('blob.bin'), payload)).to.equal(0);
+			expect(events.files.get('arm/embedded.S').toString()).to.equal('.byte 0x00\n'.repeat(1000));
+			expect(Buffer.compare(events.files.get('arm/blob.bin'), payload)).to.equal(0);
+			expect(events.files.get('arm64/blob.bin').toString()).to.equal('x');
 		});
 
 		it('reports a non-zero exit code', () => {
 			const { events, protocol } = collect();
-			protocol.feedLine('TI_RESULT rc=139');
-			expect(events.results).to.deep.equal([ 139 ]);
+			protocol.feedLine('TI_RESULT x86 rc=139');
+			expect(events.results).to.deep.equal([ [ 'x86', 139 ] ]);
 		});
 
 		it('throws when the transfer is corrupt', () => {
 			const { events, protocol } = collect();
-			const lines = encode('blob.bin', Buffer.from('hello'), 'd41d8cd98f00b204e9800998ecf8427e');
+			const lines = encode('x86/blob.bin', Buffer.from('hello'), 'd41d8cd98f00b204e9800998ecf8427e');
 			expect(() => lines.forEach(line => protocol.feedLine(line))).to.throw(/corrupt/);
 			expect(events.files.size).to.equal(0);
 		});
