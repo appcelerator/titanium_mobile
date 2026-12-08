@@ -2146,16 +2146,18 @@ properties:
     since: '3.1.0'
 
   - name: NOTIFICATION_DURATION_LONG
-    summary: Specifies a long duration for an Android Toast notification (<Titanium.UI.Notification>).
+    summary: Specifies a long duration for a toast notification (<Titanium.UI.Notification>).
     type: Number
     permission: read-only
-    platforms: [android]
+    platforms: [android, iphone, ipad]
+    since: {android: "0.8", iphone: "14.1.0", ipad: "14.1.0"}
 
   - name: NOTIFICATION_DURATION_SHORT
-    summary: Specifies a short duration for an Android Toast notification (<Titanium.UI.Notification>).
+    summary: Specifies a short duration for a toast notification (<Titanium.UI.Notification>).
     type: Number
     permission: read-only
-    platforms: [android]
+    platforms: [android, iphone, ipad]
+    since: {android: "0.8", iphone: "14.1.0", ipad: "14.1.0"}
 
   - name: CLIPBOARD_OPTION_LOCAL_ONLY
     summary: Specifies that the clipboard items should not be available to other devices through Handoff.

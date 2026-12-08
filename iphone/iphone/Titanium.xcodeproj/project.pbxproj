@@ -261,6 +261,8 @@
 		DBF30947210F3B420001F770 /* TiApp+Addons.m in Sources */ = {isa = PBXBuildFile; fileRef = DBF30946210F3B420001F770 /* TiApp+Addons.m */; };
 		DBF4B13B200FD93400777136 /* TiUIApplicationShortcutsProxy.m in Sources */ = {isa = PBXBuildFile; fileRef = DBF4B13A200FD93400777136 /* TiUIApplicationShortcutsProxy.m */; };
 		EF0ADD1A143FA0CD00977386 /* GeolocationModule.m in Sources */ = {isa = PBXBuildFile; fileRef = EF0ADD19143FA0CD00977386 /* GeolocationModule.m */; };
+		EF0500000000000000000010 /* TiUINotificationProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0500000000000000000000 /* TiUINotificationProxy.swift */; };
+		EF0500000000000000000011 /* TiUINotificationCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0500000000000000000001 /* TiUINotificationCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -796,6 +798,8 @@
 		DBF4B139200FD93400777136 /* TiUIApplicationShortcutsProxy.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = TiUIApplicationShortcutsProxy.h; sourceTree = "<group>"; };
 		DBF4B13A200FD93400777136 /* TiUIApplicationShortcutsProxy.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = TiUIApplicationShortcutsProxy.m; sourceTree = "<group>"; };
 		EF0ADD19143FA0CD00977386 /* GeolocationModule.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeolocationModule.m; sourceTree = "<group>"; };
+		EF0500000000000000000000 /* TiUINotificationProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiUINotificationProxy.swift; sourceTree = "<group>"; };
+		EF0500000000000000000001 /* TiUINotificationCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiUINotificationCard.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1980,6 +1984,8 @@
 			children = (
 				DBF30945210F3B420001F770 /* TiApp+Addons.h */,
 				DBF30946210F3B420001F770 /* TiApp+Addons.m */,
+				EF0500000000000000000000 /* TiUINotificationProxy.swift */,
+				EF0500000000000000000001 /* TiUINotificationCard.swift */,
 				3A38F30324D6EBBD00CC6EFB /* TiUtils+Addons.swift */,
 				DBF30942210F37080001F770 /* TiWindowProxy+Addons.h */,
 				DBF30943210F37080001F770 /* TiWindowProxy+Addons.m */,
@@ -2152,6 +2158,8 @@
 				3A320F992B6EDC7600009E90 /* TiSymbolEffectManager.m in Sources */,
 				84A0100417FC8D3500D4BF94 /* TiGravityBehavior.m in Sources */,
 				24CA8B79111161FE0084E2DE /* TiUITextFieldProxy.m in Sources */,
+				EF0500000000000000000010 /* TiUINotificationProxy.swift in Sources */,
+				EF0500000000000000000011 /* TiUINotificationCard.swift in Sources */,
 				3A38F30424D6EBBD00CC6EFB /* TiUtils+Addons.swift in Sources */,
 				24CA8B7A111161FE0084E2DE /* TiUITextField.m in Sources */,
 				15CB44151C4ED54E00D81480 /* TiUIiOSSystemButtonProxy.m in Sources */,

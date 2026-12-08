@@ -1,0 +1,5 @@
+'#window': { backgroundColor: '#F2F2F7' }
+'#controls': { layout: 'vertical', top: 90, left: 20, right: 20, height: Ti.UI.SIZE }
+'#intro': { color: '#000000', height: 60, textAlign: 'center' }
+'Button': { top: 12, height: 50, color: '#007AFF' }
+'#events': { top: 20, height: Ti.UI.SIZE, color: '#666666', textAlign: 'center' }
