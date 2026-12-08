@@ -35,6 +35,54 @@ describe('Titanium.UI.NavigationWindow', function () {
 		});
 	});
 
+
+	describe.ios('navigation subtitles', () => {
+		it('stores creation values, updates and clears subtitles while open', async () => {
+			const win = Ti.UI.createWindow({
+				title: 'Inbox',
+				subtitle: 'All Mail · 1 Unread',
+				largeSubtitle: '1 Unread',
+				largeTitleEnabled: true
+			});
+			should(win.subtitle).eql('All Mail · 1 Unread');
+			should(win.largeSubtitle).eql('1 Unread');
+			nav = Ti.UI.createNavigationWindow({ window: win });
+			await nav.open();
+			win.subtitle = 'All Mail · 2 Unread';
+			win.largeSubtitle = '2 Unread';
+			should(win.subtitle).eql('All Mail · 2 Unread');
+			should(win.largeSubtitle).eql('2 Unread');
+			win.largeSubtitle = '';
+			should(win.largeSubtitle).eql('');
+			win.largeSubtitle = null;
+			win.subtitle = null;
+			should(win.largeSubtitle).be.null();
+			should(win.subtitle).be.null();
+		});
+
+		it('retains subtitle changes made while another window is visible', async () => {
+			const root = Ti.UI.createWindow({
+				title: 'Inbox', subtitle: 'Original', largeSubtitle: 'Original large'
+			});
+			nav = Ti.UI.createNavigationWindow({ window: root });
+			await nav.open();
+			const detail = Ti.UI.createWindow({ title: 'Message', subtitle: 'Detail' });
+			await new Promise(resolve => {
+				detail.addEventListener('open', resolve);
+				nav.openWindow(detail, { animated: false });
+			});
+			root.subtitle = 'Updated';
+			root.largeSubtitle = null;
+			await new Promise(resolve => {
+				detail.addEventListener('close', resolve);
+				nav.closeWindow(detail, { animated: false });
+			});
+			should(root.subtitle).eql('Updated');
+			should(root.largeSubtitle).be.null();
+		});
+	});
+
+
 	describe('methods', () => {
 		describe('#close()', () => {
 			it('is a Function', () => {

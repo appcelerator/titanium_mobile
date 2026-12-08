@@ -997,6 +997,23 @@ properties:
     default: false
     since: {android: "8.0.0", iphone: "7.5.0", ipad: "7.5.0", macos: "9.2.0"}
 
+  - name: largeSubtitle
+    summary: Text to display below the large navigation title.
+    description: |
+        Available on iOS 26 and later. Requires a window managed by a
+        <Titanium.UI.NavigationWindow> or <Titanium.UI.Tab>, with
+        <Titanium.UI.Window.largeTitleEnabled> set to `true`.
+
+        When unset or `null`, the large title uses <Titanium.UI.Window.subtitle>.
+        Set this property to an empty string to show no subtitle below the large
+        title while retaining the collapsed subtitle. Changes take effect at runtime.
+        UIKit controls the transition between expanded and collapsed titles as the
+        content scrolls. This property has no visual effect on earlier iOS versions.
+    type: String
+    platforms: [iphone, ipad, macos]
+    osver: {ios: {min: "26.0"}}
+    since: "14.1.0"
+
   - name: largeTitleEnabled
     summary: A Boolean value indicating whether the title should be displayed in a large format.
     description: |
@@ -1479,6 +1496,23 @@ properties:
     platforms: [android]
     since: {android: "13.1.0"}
 
+  - name: subtitle
+    summary: Text to display below the navigation title.
+    description: |
+        Available on iOS 26 and later. Requires a window managed by a
+        <Titanium.UI.NavigationWindow> or <Titanium.UI.Tab>.
+
+        This text is also used below the expanded large title unless
+        <Titanium.UI.Window.largeSubtitle> is specified. Assign `null` to clear
+        the subtitle. Changes take effect at runtime. Use the native title rather
+        than a custom <Titanium.UI.Window.titleControl> or
+        <Titanium.UI.Window.titleImage> when displaying subtitles.
+        This property has no visual effect on earlier iOS versions.
+    type: String
+    platforms: [iphone, ipad, macos]
+    osver: {ios: {min: "26.0"}}
+    since: "14.1.0"
+
   - name: sustainedPerformanceMode
     summary: Maintain a sustainable level of performance.
     description: |
@@ -1912,6 +1946,31 @@ properties:
     osver: {android: {min: 5.0}}
 
 examples:
+  - title: Native navigation subtitles with a TableView (iOS 26+)
+    example: |
+        UIKit collapses the large title as the table scrolls and expands it when
+        scrolling back to the top. No JavaScript scroll handler is needed.
+
+        ``` js
+        const win = Ti.UI.createWindow({
+            title: 'All Inboxes',
+            subtitle: 'All Mail · 1 Unread',
+            largeSubtitle: '1 Unread',
+            largeTitleEnabled: true,
+            largeTitleDisplayMode: Ti.UI.iOS.LARGE_TITLE_DISPLAY_MODE_ALWAYS,
+            extendEdges: [Ti.UI.EXTEND_EDGE_ALL],
+            autoAdjustScrollViewInsets: true,
+            backgroundColor: 'systemBackgroundColor'
+        });
+        const rows = [];
+        for (let i = 1; i <= 60; i++) {
+            rows.push({ title: 'Message ' + i });
+        }
+        win.add(Ti.UI.createTableView({ data: rows }));
+        const nav = Ti.UI.createNavigationWindow({ window: win });
+        nav.open();
+        ```
+
   - title: Full Screen Window example
     example: |
         Create a fullscreen window with a red background.

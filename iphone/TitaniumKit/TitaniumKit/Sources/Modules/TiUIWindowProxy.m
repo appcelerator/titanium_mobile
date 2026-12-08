@@ -1031,6 +1031,36 @@
       [NSThread isMainThread]);
 }
 
+- (void)setSubtitle:(id)value
+{
+  ENSURE_UI_THREAD(setSubtitle, value);
+  NSString *subtitle = [TiUtils stringValue:value];
+  [self replaceValue:subtitle forKey:@"subtitle" notification:NO];
+
+#if IS_SDK_IOS_26
+  if (@available(iOS 26.0, *)) {
+    if (shouldUpdateNavBar && controller != nil && [controller navigationController] != nil) {
+      controller.navigationItem.subtitle = subtitle;
+    }
+  }
+#endif
+}
+
+- (void)setLargeSubtitle:(id)value
+{
+  ENSURE_UI_THREAD(setLargeSubtitle, value);
+  NSString *subtitle = [TiUtils stringValue:value];
+  [self replaceValue:subtitle forKey:@"largeSubtitle" notification:NO];
+
+#if IS_SDK_IOS_26
+  if (@available(iOS 26.0, *)) {
+    if (shouldUpdateNavBar && controller != nil && [controller navigationController] != nil) {
+      controller.navigationItem.largeSubtitle = subtitle;
+    }
+  }
+#endif
+}
+
 - (void)setLargeTitleEnabled:(id)value
 {
   ENSURE_UI_THREAD(setLargeTitleEnabled, value);
@@ -1178,6 +1208,8 @@
   [[controller navigationItem] setTitle:nil];
   SETPROP(@"titleAttributes", setTitleAttributes);
   SETPROP(@"title", setTitle);
+  SETPROP(@"subtitle", setSubtitle);
+  SETPROP(@"largeSubtitle", setLargeSubtitle);
   SETPROP(@"titlePrompt", setTitlePrompt);
   SETPROP(@"largeTitleEnabled", setLargeTitleEnabled);
   SETPROP(@"largeTitleDisplayMode", setLargeTitleDisplayMode);
