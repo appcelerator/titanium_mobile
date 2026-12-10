@@ -105,6 +105,7 @@
   if (value != nil) {
     NSMutableArray *result = [NSMutableArray arrayWithCapacity:[value count]];
     Class proxyClass = [TiViewProxy class];
+    BOOL toolbarSeparated = [TiUtils boolValue:[[self proxy] valueForUndefinedKey:@"hideSharedBackground"] def:NO];
     for (TiViewProxy *thisProxy in value) {
       ENSURE_CLASS(thisProxy, proxyClass);
       if (![thisProxy supportsNavBarPositioning]) {
@@ -115,24 +116,24 @@
       if ([thisProxy conformsToProtocol:@protocol(TiToolbarButton)]) {
         [(id<TiToolbarButton>)thisProxy setToolbar:(id<TiToolbar>)self.proxy];
       }
+      NSArray<UIBarButtonItem *> *separateItems = [thisProxy separateBarButtonItemsWithHiddenSharedBackground:toolbarSeparated];
+      if (separateItems != nil) {
+        [result addObjectsFromArray:separateItems];
+        continue;
+      }
       [thisProxy windowWillOpen];
-      [result addObject:[thisProxy barButtonItem]];
+      UIBarButtonItem *item = [thisProxy barButtonItem];
       [thisProxy windowDidOpen];
-    }
-
 #if IS_SDK_IOS_26
-    BOOL toolbarSeparated = [TiUtils boolValue:[[self proxy] valueForUndefinedKey:@"hideSharedBackground"] def:NO];
-    for (NSUInteger i = 0; i < result.count; i++) {
-      UIBarButtonItem *item = result[i];
-      TiViewProxy *proxy = value[i];
-      BOOL itemSeparated = [TiUtils boolValue:[proxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
-      if (toolbarSeparated || itemSeparated) {
-        if (@available(iOS 26.0, *)) {
+      if (@available(iOS 26.0, *)) {
+        if (toolbarSeparated || [TiUtils boolValue:[thisProxy valueForUndefinedKey:@"hideSharedBackground"] def:NO]) {
           item.hidesSharedBackground = YES;
         }
       }
-    }
 #endif
+      [result addObject:item];
+    }
+
     [[self toolBar] setItems:result];
   } else {
     UIToolbar *toolbar = [self toolBar];

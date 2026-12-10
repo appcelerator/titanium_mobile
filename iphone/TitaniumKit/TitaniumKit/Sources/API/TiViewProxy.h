@@ -313,6 +313,14 @@ enum {
 - (BOOL)supportsNavBarPositioning;
 
 /**
+ Returns separate bar button items for a proxy that shows more than one button in a navigation bar or toolbar.
+ The default implementation returns _nil_, and the proxy then uses <barButtonItem>.
+ @param hidden _YES_ if the bar hides the shared background of all its items. If _NO_, the proxy uses its own `hideSharedBackground` property.
+ @return The array of bar button items, or _nil_.
+ */
+- (NSArray<UIBarButtonItem *> *)separateBarButtonItemsWithHiddenSharedBackground:(BOOL)hidden;
+
+/**
  Whether or not the view proxy can have a UIController object in its parent view.
 
  Subclasses may override.

@@ -784,6 +784,28 @@ properties:
     platforms: [iphone, ipad, macos]
     type: [String, Titanium.Blob]
 
+  - name: hideBackButtonSharedBackground
+    summary: Hides the shared "Liquid Glass" background of the back button.
+    description: |
+        On iOS 26 and later, the navigation bar draws a glass background behind the back button.
+        Set this property to `true` on the window that shows the back button to remove that
+        background. This has no effect on iOS versions prior to 26.0.
+
+        iOS cannot remove the background of its own back button. The window replaces it with a
+        button that has the same title or image and closes the window. The window does not
+        replace it when you set <Titanium.UI.Window.leftNavButton> or
+        <Titanium.UI.Window.leftNavButtons>, or when <Titanium.UI.Window.hidesBackButton> is `true`.
+        The replacement button does not show the menu that the back button of iOS opens on a
+        long press.
+
+        To hide the background of custom navigation buttons, set the `hideSharedBackground`
+        property on the views in <Titanium.UI.Window.leftNavButtons> or
+        <Titanium.UI.Window.rightNavButtons>.
+    platforms: [iphone, ipad, macos]
+    since: "14.1.0"
+    type: Boolean
+    default: false
+
   - name: backgroundColor
     summary: Background color of the window, as a color name or hex triplet.
     description: |
