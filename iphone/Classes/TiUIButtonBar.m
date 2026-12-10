@@ -116,6 +116,19 @@
                    bounds:bounds_];
 }
 
+// On iOS 26 and later, a UISegmentedControl in a navigation bar or toolbar uses the height of
+// the bar items, which is larger than the height of this view. Keep it in the vertical center.
+- (void)layoutSubviews
+{
+  [super layoutSubviews];
+  if (segmentedControl != nil) {
+    CGPoint center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    if (!CGPointEqualToPoint(segmentedControl.center, center)) {
+      segmentedControl.center = center;
+    }
+  }
+}
+
 - (void)setTabbedBar:(BOOL)newIsTabbed;
 {
   [[self segmentedControl] setMomentary:!newIsTabbed];

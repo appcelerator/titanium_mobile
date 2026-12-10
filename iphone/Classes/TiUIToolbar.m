@@ -126,9 +126,7 @@
       [thisProxy windowDidOpen];
 #if IS_SDK_IOS_26
       if (@available(iOS 26.0, *)) {
-        if (toolbarSeparated || [TiUtils boolValue:[thisProxy valueForUndefinedKey:@"hideSharedBackground"] def:NO]) {
-          item.hidesSharedBackground = YES;
-        }
+        item.hidesSharedBackground = toolbarSeparated || [thisProxy hidesSharedBackgroundInBar];
       }
 #endif
       [result addObject:item];

@@ -716,7 +716,7 @@
       UIBarButtonItem *item = [theProxy barButtonItem];
 #if IS_SDK_IOS_26
       if (@available(iOS 26.0, *)) {
-        item.hidesSharedBackground = [TiUtils boolValue:[theProxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+        item.hidesSharedBackground = [theProxy hidesSharedBackgroundInBar];
       }
 #endif
       [theItems addObject:item];
@@ -795,7 +795,7 @@
       UIBarButtonItem *item = [theProxy barButtonItem];
 #if IS_SDK_IOS_26
       if (@available(iOS 26.0, *)) {
-        item.hidesSharedBackground = [TiUtils boolValue:[theProxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+        item.hidesSharedBackground = [theProxy hidesSharedBackgroundInBar];
       }
 #endif
       [theItems addObject:item];
@@ -1245,7 +1245,7 @@
               UIBarButtonItem *item = [proxy barButtonItem];
 #if IS_SDK_IOS_26
               if (@available(iOS 26.0, *)) {
-                item.hidesSharedBackground = [TiUtils boolValue:[proxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+                item.hidesSharedBackground = [proxy hidesSharedBackgroundInBar];
               }
 #endif
               [array addObject:item];
