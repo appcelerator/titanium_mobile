@@ -923,9 +923,20 @@
 - (void)setHidesBackButton:(id)value
 {
   ENSURE_UI_THREAD_1_ARG(value);
+  // The window sets this property again each time it appears. Refresh only after a change.
+  BOOL changed = [TiUtils boolValue:[self valueForUndefinedKey:@"hidesBackButton"] def:NO] != [TiUtils boolValue:value def:NO];
   [super setHidesBackButton:value];
-  if (controller != nil) {
-    [self refreshLeftNavButtons:nil]; // Shows or removes the back button without the shared background.
+  if (changed) {
+    [self refreshBackButtonWithoutSharedBackground];
+  }
+}
+
+// Shows, updates, or removes the back button without the shared background.
+// Does nothing if the window uses the back button of the system.
+- (void)refreshBackButtonWithoutSharedBackground
+{
+  if ((controller != nil) && [TiUtils boolValue:[self valueForUndefinedKey:@"hideBackButtonSharedBackground"] def:NO]) {
+    [self refreshLeftNavButtons:nil];
   }
 }
 
@@ -959,10 +970,10 @@
   }
   UIViewController *prevController = [controllerArray objectAtIndex:controllerPosition - 1];
 
+  // Same as the back button of the system: the chevron, then the image or the title.
   NSString *backTitle = nil;
   UIImage *backImage = [TiUtils image:[self valueForKey:@"backButtonTitleImage"] proxy:self];
   if (backImage == nil) {
-    backImage = [UIImage systemImageNamed:@"chevron.backward"];
     backTitle = [TiUtils stringValue:[self valueForKey:@"backButtonTitle"]];
     if ((backTitle == nil) && [prevController isKindOfClass:[TiViewController class]]) {
       id tc = [(TiViewController *)prevController proxy];
@@ -971,8 +982,21 @@
   }
 
   UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
-  configuration.image = backImage;
-  configuration.title = backTitle;
+  // The chevron of the system back button is heavier than the default symbol weight.
+  configuration.image = [UIImage systemImageNamed:@"chevron.backward" withConfiguration:[UIImageSymbolConfiguration configurationWithWeight:UIImageSymbolWeightSemibold]];
+  if (backImage != nil) {
+    // A button configuration has only one image, so show the image in the position of the title.
+    if (backImage.renderingMode == UIImageRenderingModeAutomatic) {
+      backImage = [backImage imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]; // Use the tint color, like a bar button item.
+    }
+    UIFont *font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    NSTextAttachment *attachment = [NSTextAttachment textAttachmentWithImage:backImage];
+    // Center the image on the height of the capital letters, so it aligns with the chevron.
+    attachment.bounds = CGRectMake(0, (font.capHeight - backImage.size.height) / 2, backImage.size.width, backImage.size.height);
+    configuration.attributedTitle = [NSAttributedString attributedStringWithAttachment:attachment];
+  } else {
+    configuration.title = backTitle;
+  }
   configuration.imagePadding = 4;
   configuration.contentInsets = NSDirectionalEdgeInsetsZero;
 
@@ -1002,7 +1026,7 @@
   if (controller != nil) {
     [self refreshBackButton]; // Because this is actually a property of a DIFFERENT view controller,
     // we can't attach this until we're in the navbar stack.
-    [self refreshLeftNavButtons:nil]; // Updates the back button without the shared background.
+    [self refreshBackButtonWithoutSharedBackground];
   }
 }
 
@@ -1013,7 +1037,7 @@
   if (controller != nil) {
     [self refreshBackButton]; // Because this is actually a property of a DIFFERENT view controller,
     // we can't attach this until we're in the navbar stack.
-    [self refreshLeftNavButtons:nil]; // Updates the back button without the shared background.
+    [self refreshBackButtonWithoutSharedBackground];
   }
 }
 
