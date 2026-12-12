@@ -257,6 +257,7 @@
       button.configuration = newConfiguration;
     };
   }
+  [(TiViewProxy *)[self proxy] contentsWillChange];
 }
 
 - (void)setStyle_:(id)style_
@@ -321,6 +322,9 @@
 - (void)setTitle_:(id)value
 {
   [[self button] setTitle:[TiUtils stringValue:value] forState:UIControlStateNormal];
+  if (self.button.configuration != nil) {
+    [(TiViewProxy *)[self proxy] contentsWillChange];
+  }
 }
 
 - (void)setAttributedString_:(id)arg

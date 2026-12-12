@@ -69,6 +69,22 @@
   _configuration.title = title;
 }
 
+- (NSNumber *)titleLineBreakMode
+{
+  return NUMINTEGER(_configuration.titleLineBreakMode);
+}
+
+- (void)setTitleLineBreakMode:(id)value
+{
+  if (![value isKindOfClass:[NSNumber class]] || CFGetTypeID((CFTypeRef)value) == CFBooleanGetTypeID()) {
+    return;
+  }
+  double mode = [value doubleValue];
+  if (mode >= NSLineBreakByWordWrapping && mode <= NSLineBreakByTruncatingMiddle && floor(mode) == mode) {
+    _configuration.titleLineBreakMode = (NSLineBreakMode)mode;
+  }
+}
+
 - (void)setSubtitle:(NSString *)subtitle
 {
   _configuration.subtitle = subtitle;

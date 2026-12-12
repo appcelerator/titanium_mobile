@@ -118,6 +118,21 @@ properties:
     type: Number
     default: 0
     
+  - name: titleLineBreakMode
+    summary: How the button title wraps or truncates when space is limited.
+    description: |
+        Use `Titanium.UI.TEXT_ELLIPSIZE_TRUNCATE_END` for a single-line title
+        with a trailing ellipsis. For a button that grows with its title, set
+        the button width to `Titanium.UI.SIZE`. The available width still
+        depends on the parent layout.
+
+        Set the mode when creating the configuration, or reassign the
+        configuration to the button after changing the mode.
+    type: Number
+    constants: Titanium.UI.TEXT_ELLIPSIZE_TRUNCATE_*
+    default: Titanium.UI.TEXT_ELLIPSIZE_TRUNCATE_WORD_WRAP
+    since: "14.1.0"
+
   - name: titlePadding
     summary: The spacing between the title and subtitle.
     description: |

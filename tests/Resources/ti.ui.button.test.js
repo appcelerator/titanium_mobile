@@ -87,6 +87,78 @@ describe('Titanium.UI.Button', function () {
 		});
 	});
 
+	describe.ios('ButtonConfiguration.titleLineBreakMode', () => {
+		function nextLayout(button) {
+			return new Promise(resolve => {
+				button.addEventListener('postlayout', function listener() {
+					button.removeEventListener('postlayout', listener);
+					resolve();
+				});
+			});
+		}
+
+		it('defaults to word wrapping and accepts Titanium text ellipsize constants', () => {
+			const configuration = Ti.UI.iOS.createButtonConfiguration({ style: 'plain' });
+			should(configuration.titleLineBreakMode).eql(Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_WORD_WRAP);
+
+			const modes = [
+				Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_END,
+				Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_START,
+				Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_MIDDLE,
+				Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_CLIP,
+				Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_CHAR_WRAP,
+				Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_WORD_WRAP
+			];
+			for (const mode of modes) {
+				configuration.titleLineBreakMode = mode;
+				should(configuration.titleLineBreakMode).eql(mode);
+			}
+		});
+
+		it('keeps a constrained title on one line when a configuration is replaced', async () => {
+			const title = 'A button title long enough to wrap over several lines';
+			const button = Ti.UI.createButton({
+				width: 108,
+				height: Ti.UI.SIZE,
+				configuration: { style: 'plain', title }
+			});
+			win = Ti.UI.createWindow();
+			win.add(button);
+			await win.open();
+			const wrappedHeight = button.rect.height;
+			should(wrappedHeight).be.above(0);
+			const layout = nextLayout(button);
+			button.configuration = {
+				style: 'plain',
+				title,
+				titleLineBreakMode: Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_END
+			};
+			await layout;
+			should(button.rect.height).be.below(wrappedHeight);
+		});
+
+		it('remeasures a content-sized button when its title grows', async () => {
+			const button = Ti.UI.createButton({
+				width: Ti.UI.SIZE,
+				height: Ti.UI.SIZE,
+				title: 'Nearby',
+				configuration: {
+					style: parseInt(Ti.Platform.version, 10) >= 26 ? 'glass' : 'plain',
+					titleLineBreakMode: Ti.UI.TEXT_ELLIPSIZE_TRUNCATE_END
+				}
+			});
+			win = Ti.UI.createWindow();
+			win.add(button);
+			await win.open();
+			const initial = button.rect;
+			const layout = nextLayout(button);
+			button.title = 'New York, NY';
+			await layout;
+			should(button.rect.width).be.above(initial.width);
+			should(button.rect.height).eql(initial.height);
+		});
+	});
+
 	// FIXME Parity issue - iOS and Android retains old title if titleid can't be found, Windows uses key
 	describe('.titleid', () => {
 		it('is a String', () => {
