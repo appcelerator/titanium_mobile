@@ -1192,6 +1192,11 @@ LAYOUTFLAGS_SETTER(setHorizontalWrap, horizontalWrap, horizontalWrap, [self will
   return YES;
 }
 
+- (NSArray<UIBarButtonItem *> *)separateBarButtonItemsWithHiddenSharedBackground:(BOOL)hidden
+{
+  return nil;
+}
+
 // TODO: Re-evaluate this along with the other controller propagation mechanisms, post 1.3.0.
 // Returns YES for anything that can have a UIController object in its parent view
 - (BOOL)canHaveControllerParent

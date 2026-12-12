@@ -43,6 +43,7 @@
 - (BOOL)processForSafeArea;
 - (UIViewController *)windowHoldingController;
 - (TiUIiOSTransitionAnimationProxy *)transitionAnimation;
+- (void)setHidesBackButton:(id)value;
 
 /**
  * Returns the TiSceneProxy for the scene this window belongs to.

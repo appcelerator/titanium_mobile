@@ -102,6 +102,28 @@ properties:
     platforms: [iphone, ipad, android, macos]
     since: "14.0.1"
 
+  - name: hideSharedBackground
+    summary: Shows each button of the button bar as a separate bar button without the shared "Liquid Glass" background.
+    description: |
+        On iOS 26 and later, the navigation bar and the toolbar draw a glass background behind
+        their items, and the button bar draws one capsule around all its buttons. Set this
+        property to `true` to show each label as a separate bar button without the glass
+        background.
+
+        This property applies when the button bar is an item of
+        <Titanium.UI.Window.leftNavButtons>, <Titanium.UI.Window.rightNavButtons>,
+        <Titanium.UI.Window.toolbar>, or <Titanium.UI.Toolbar.items>. The
+        <Titanium.UI.Toolbar.hideSharedBackground> property of a toolbar has the same effect on
+        the button bars in that toolbar.
+
+        The separate buttons use the `labels`, `textColor`, and `font` properties, and they fire
+        the `click` event with the same `index`. Set all properties before you assign the button
+        bar to the window or the toolbar. This has no effect on iOS versions prior to 26.0.
+    type: Boolean
+    default: false
+    platforms: [iphone, ipad, macos]
+    since: "14.1.0"
+
 examples:
   - title: Simple 3 button button bar
     example: |

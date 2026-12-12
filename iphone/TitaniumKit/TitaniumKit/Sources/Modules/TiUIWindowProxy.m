@@ -707,10 +707,16 @@
   NSMutableArray *theItems = [[NSMutableArray alloc] init];
   for (TiViewProxy *theProxy in theObjects) {
     if ([theProxy supportsNavBarPositioning]) {
+      NSArray<UIBarButtonItem *> *separateItems = [theProxy separateBarButtonItemsWithHiddenSharedBackground:NO];
+      if (separateItems != nil) {
+        // The navigation bar lays out the right items from right to left.
+        [theItems addObjectsFromArray:[[separateItems reverseObjectEnumerator] allObjects]];
+        continue;
+      }
       UIBarButtonItem *item = [theProxy barButtonItem];
 #if IS_SDK_IOS_26
       if (@available(iOS 26.0, *)) {
-        item.hidesSharedBackground = [TiUtils boolValue:[theProxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+        item.hidesSharedBackground = [theProxy hidesSharedBackgroundInBar];
       }
 #endif
       [theItems addObject:item];
@@ -781,10 +787,15 @@
   NSMutableArray *theItems = [[NSMutableArray alloc] init];
   for (TiViewProxy *theProxy in theObjects) {
     if ([theProxy supportsNavBarPositioning]) {
+      NSArray<UIBarButtonItem *> *separateItems = [theProxy separateBarButtonItemsWithHiddenSharedBackground:NO];
+      if (separateItems != nil) {
+        [theItems addObjectsFromArray:separateItems];
+        continue;
+      }
       UIBarButtonItem *item = [theProxy barButtonItem];
 #if IS_SDK_IOS_26
       if (@available(iOS 26.0, *)) {
-        item.hidesSharedBackground = [TiUtils boolValue:[theProxy valueForUndefinedKey:@"hideSharedBackground"] def:NO];
+        item.hidesSharedBackground = [theProxy hidesSharedBackgroundInBar];
       }
 #endif
       [theItems addObject:item];
@@ -792,6 +803,17 @@
       DebugLog(@"%@ does not support nav bar positioning", theProxy);
     }
   }
+
+#if IS_SDK_IOS_26
+  if ([theItems count] == 0) {
+    if (@available(iOS 26.0, *)) {
+      UIBarButtonItem *backItem = [self backButtonItemWithoutSharedBackground];
+      if (backItem != nil) {
+        [theItems addObject:backItem];
+      }
+    }
+  }
+#endif
 
   BOOL animated = [TiUtils boolValue:@"animated" properties:theProperties def:NO];
 
@@ -898,6 +920,105 @@
   [backButton release];
 }
 
+- (void)setHidesBackButton:(id)value
+{
+  ENSURE_UI_THREAD_1_ARG(value);
+  // The window sets this property again each time it appears. Refresh only after a change.
+  BOOL changed = [TiUtils boolValue:[self valueForUndefinedKey:@"hidesBackButton"] def:NO] != [TiUtils boolValue:value def:NO];
+  [super setHidesBackButton:value];
+  if (changed) {
+    [self refreshBackButtonWithoutSharedBackground];
+  }
+}
+
+// Shows, updates, or removes the back button without the shared background.
+// Does nothing if the window uses the back button of the system.
+- (void)refreshBackButtonWithoutSharedBackground
+{
+  if ((controller != nil) && [TiUtils boolValue:[self valueForUndefinedKey:@"hideBackButtonSharedBackground"] def:NO]) {
+    [self refreshLeftNavButtons:nil];
+  }
+}
+
+- (void)setHideBackButtonSharedBackground:(id)value
+{
+  ENSURE_UI_THREAD_1_ARG(value);
+  [self replaceValue:value forKey:@"hideBackButtonSharedBackground" notification:NO];
+  if (controller != nil) {
+    [self refreshLeftNavButtons:nil];
+  }
+}
+
+#if IS_SDK_IOS_26
+// UIKit ignores "hidesSharedBackground" on the back button of the system. To remove the glass
+// background, the window shows its own back button as a left bar button item. UIKit then hides
+// the back button of the system. The swipe-back gesture stays, because its delegate is the
+// navigation window or the tab.
+- (UIBarButtonItem *)backButtonItemWithoutSharedBackground API_AVAILABLE(ios(26.0))
+{
+  if (![TiUtils boolValue:[self valueForUndefinedKey:@"hideBackButtonSharedBackground"] def:NO]) {
+    return nil;
+  }
+  if ([TiUtils boolValue:[self valueForUndefinedKey:@"hidesBackButton"] def:NO]) {
+    return nil;
+  }
+
+  NSArray *controllerArray = [[controller navigationController] viewControllers];
+  NSUInteger controllerPosition = [controllerArray indexOfObject:controller];
+  if ((controllerPosition == 0) || (controllerPosition == NSNotFound)) {
+    return nil; // The root window has no back button.
+  }
+  UIViewController *prevController = [controllerArray objectAtIndex:controllerPosition - 1];
+
+  // Same as the back button of the system: the chevron, then the image or the title.
+  NSString *backTitle = nil;
+  UIImage *backImage = [TiUtils image:[self valueForKey:@"backButtonTitleImage"] proxy:self];
+  if (backImage == nil) {
+    backTitle = [TiUtils stringValue:[self valueForKey:@"backButtonTitle"]];
+    if ((backTitle == nil) && [prevController isKindOfClass:[TiViewController class]]) {
+      id tc = [(TiViewController *)prevController proxy];
+      backTitle = [TiUtils stringValue:[tc valueForKey:@"title"]];
+    }
+  }
+
+  UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
+  // The chevron of the system back button is heavier than the default symbol weight.
+  configuration.image = [UIImage systemImageNamed:@"chevron.backward" withConfiguration:[UIImageSymbolConfiguration configurationWithWeight:UIImageSymbolWeightSemibold]];
+  if (backImage != nil) {
+    // A button configuration has only one image, so show the image in the position of the title.
+    if (backImage.renderingMode == UIImageRenderingModeAutomatic) {
+      backImage = [backImage imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]; // Use the tint color, like a bar button item.
+    }
+    UIFont *font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    NSTextAttachment *attachment = [NSTextAttachment textAttachmentWithImage:backImage];
+    // Center the image on the height of the capital letters, so it aligns with the chevron.
+    attachment.bounds = CGRectMake(0, (font.capHeight - backImage.size.height) / 2, backImage.size.width, backImage.size.height);
+    configuration.attributedTitle = [NSAttributedString attributedStringWithAttachment:attachment];
+  } else {
+    configuration.title = backTitle;
+  }
+  configuration.imagePadding = 4;
+  configuration.contentInsets = NSDirectionalEdgeInsetsZero;
+
+  UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+  [button addTarget:self action:@selector(backButtonWithoutSharedBackgroundClicked:) forControlEvents:UIControlEventTouchUpInside];
+  if (backTitle == nil) {
+    // An image has no accessibility label. Use the localized label of the system back button.
+    button.accessibilityLabel = [[NSBundle bundleForClass:[UIApplication class]] localizedStringForKey:@"Back" value:@"Back" table:nil];
+  }
+
+  UIBarButtonItem *item = [[[UIBarButtonItem alloc] initWithCustomView:button] autorelease];
+  item.hidesSharedBackground = YES;
+  return item;
+}
+
+- (void)backButtonWithoutSharedBackgroundClicked:(id)sender
+{
+  // Same as a tap on the back button of the system: the navigation delegate closes the window.
+  [[controller navigationController] popViewControllerAnimated:YES];
+}
+#endif
+
 - (void)setBackButtonTitle:(id)proxy
 {
   ENSURE_UI_THREAD_1_ARG(proxy);
@@ -905,6 +1026,7 @@
   if (controller != nil) {
     [self refreshBackButton]; // Because this is actually a property of a DIFFERENT view controller,
     // we can't attach this until we're in the navbar stack.
+    [self refreshBackButtonWithoutSharedBackground];
   }
 }
 
@@ -915,6 +1037,7 @@
   if (controller != nil) {
     [self refreshBackButton]; // Because this is actually a property of a DIFFERENT view controller,
     // we can't attach this until we're in the navbar stack.
+    [self refreshBackButtonWithoutSharedBackground];
   }
 }
 
@@ -1114,7 +1237,17 @@
           NSMutableArray *array = [[NSMutableArray alloc] initWithArray:@[]];
           for (TiViewProxy *proxy in items) {
             if ([proxy supportsNavBarPositioning]) {
+              NSArray<UIBarButtonItem *> *separateItems = [proxy separateBarButtonItemsWithHiddenSharedBackground:NO];
+              if (separateItems != nil) {
+                [array addObjectsFromArray:separateItems];
+                continue;
+              }
               UIBarButtonItem *item = [proxy barButtonItem];
+#if IS_SDK_IOS_26
+              if (@available(iOS 26.0, *)) {
+                item.hidesSharedBackground = [proxy hidesSharedBackgroundInBar];
+              }
+#endif
               [array addObject:item];
             }
           }

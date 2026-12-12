@@ -31,6 +31,13 @@
   return result;
 }
 
+// On iOS 26 and later, a UISegmentedControl draws its own glass background. Hide the shared
+// background of the bar button item, or the bar shows two glass backgrounds.
+- (BOOL)hidesSharedBackgroundInBar
+{
+  return YES;
+}
+
 USE_VIEW_FOR_CONTENT_WIDTH
 USE_VIEW_FOR_CONTENT_HEIGHT
 
