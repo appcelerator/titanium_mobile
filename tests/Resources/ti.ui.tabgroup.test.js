@@ -215,6 +215,60 @@ describe('Titanium.UI.TabGroup', function () {
 			});
 		});
 
+		describe('.lazyLoadingEnabled', () => {
+			// With lazy loading, Android creates the views of a tab when the tab is shown for the first time.
+			it.android('creates the views of a tab on its first selection', function (finish) {
+				this.timeout(10000);
+
+				const firstWindow = Ti.UI.createWindow();
+				firstWindow.add(Ti.UI.createView());
+				const secondView = Ti.UI.createView();
+				const secondWindow = Ti.UI.createWindow();
+				secondWindow.add(secondView);
+
+				let isSecondTabSelected = false;
+				let isFinished = false;
+				function finishOnce(err) {
+					if (!isFinished) {
+						isFinished = true;
+						finish(err);
+					}
+				}
+
+				secondView.addEventListener('postlayout', function listener() {
+					secondView.removeEventListener('postlayout', listener);
+					try {
+						isSecondTabSelected.should.be.true('the second tab was laid out before its selection');
+						secondView.rect.width.should.be.above(0);
+					} catch (err) {
+						return finishOnce(err);
+					}
+					finishOnce();
+				});
+
+				tabGroup = Ti.UI.createTabGroup({
+					lazyLoadingEnabled: true,
+					tabs: [
+						Ti.UI.createTab({ title: 'Tab 1', window: firstWindow }),
+						Ti.UI.createTab({ title: 'Tab 2', window: secondWindow })
+					]
+				});
+				tabGroup.addEventListener('open', () => {
+					// Wait, so that a layout of the second tab at open time is detected.
+					setTimeout(() => {
+						try {
+							secondView.rect.width.should.equal(0);
+						} catch (err) {
+							return finishOnce(err);
+						}
+						isSecondTabSelected = true;
+						tabGroup.activeTab = 1;
+					}, 1000);
+				});
+				tabGroup.open();
+			});
+		});
+
 		describe('.tabs', () => {
 			beforeEach(() => {
 				tabGroup = Ti.UI.createTabGroup();

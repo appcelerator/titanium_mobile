@@ -447,11 +447,19 @@ properties:
         When set to `true`, iOS opens a tab's root <Titanium.UI.Window> only when that tab is shown.
         When set to `false`, iOS preserves the legacy behavior and opens all tabs root window during tab group initialization.
         Defaults to `false` for compatibility, but will default to `true` starting with SDK `14.0.0.GA`.
+
+        On Android, the `open` event of a tab's root window always fires when the tab is shown for the
+        first time. This property controls when Android creates the native views of that window.
+        When set to `false`, Android creates the views of all tabs when the tab group opens.
+        When set to `true`, Android creates the views of a tab when the tab is shown for the first time,
+        or when the user starts to swipe to it. The tab group opens faster, and the views keep their
+        state after that. Until a tab is shown, the views of its window have no size, do not fire
+        `postlayout`, and do not load content such as a web page or a remote image.
     type: Boolean
     default: false
     availability: creation
-    platforms: [iphone, ipad, macos]
-    since: 13.3.0
+    platforms: [android, iphone, ipad, macos]
+    since: {android: "14.1.0", iphone: "13.3.0", ipad: "13.3.0", macos: "13.3.0"}
 
   - name: swipeable
     summary: |

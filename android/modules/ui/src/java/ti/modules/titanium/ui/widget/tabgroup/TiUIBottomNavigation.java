@@ -101,6 +101,12 @@ public class TiUIBottomNavigation extends TiUIAbstractTabGroup implements Bottom
 					if (windowProp instanceof TiWindowProxy windowProxy) {
 						((TabProxy) tab).setActivity(activity);
 						windowProxy.setActivity(activity);
+
+						// With lazy loading, do not create the views of a tab that was never shown.
+						// selectTab() creates them with the current theme when the tab is shown.
+						if (lazyLoadingEnabled && (windowProxy.peekView() == null)) {
+							continue;
+						}
 						windowProxy.getOrCreateView();
 					}
 				}
