@@ -18,11 +18,14 @@ Use tabs with width 4 for `*.js` and `*.java` (see `.editorconfig`), LF line end
 ## Testing Guidelines
 The main suite is TiMocha/should.js-based under `tests/Resources/`. Add or update tests with behavior changes. Run the narrowest relevant target first (for example `npm run test:iphone:onlyFailed`) before full matrix runs. There is no global coverage threshold configured, but `test:cli` publishes coverage via `nyc`.
 
+In test code and PR example code, create each window without a `backgroundColor`. Set a background color only if the user specifies one. A fixed white background hides the status bar text on Android phones in dark mode.
+
 ## Commit & Pull Request Guidelines
 Follow Conventional Commits (`feat:`, `fix(scope):`, `chore:`); `commitlint` enforces this and `npm run commit` (Commitizen) is available. PRs should:
 - use a clear title prefixed with `[ID]` (see `.github/PULL_REQUEST_TEMPLATE.md`);
 - link the related GitHub issue in the description;
 - include tests for functional changes;
+- include a minimal code example that reproduces the issue, so that the reviewer can test the change;
 - keep history squashed/clean per `CONTRIBUTING.md`.
 
 ## Security & Configuration Tips
