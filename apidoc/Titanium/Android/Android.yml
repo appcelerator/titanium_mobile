@@ -2417,6 +2417,14 @@ properties:
     permission: read-only
     since: "3.2.0"
 
+  - name: STATUS_BAR_LIGHT
+    summary: Sets the color of the status bar to light mode. Needs Android API level 23.
+    description: |
+        Use with the <Titanium.UI.Window.windowFlags> and <Titanium.UI.TabGroup.flags> properties.
+    type: Number
+    permission: read-only
+    since: "12.7.0"
+
   - name: START_NOT_STICKY
     summary: |
         A Service start mode indicating that if the host application is stopped by Android, the service should not be restarted automatically.

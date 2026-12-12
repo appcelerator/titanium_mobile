@@ -888,6 +888,10 @@ properties:
     description: |
         In Alloy you can specify this property with a `<FooterView>` child element of a `<ListView>`
         element (see Examples). On Android, this is a creation only property.
+
+        On iOS, the view is kept between the left and right safe area (the notch in landscape).
+        A solid, opaque `backgroundColor` of the view still fills the full width of the list;
+        a `backgroundGradient`, a `backgroundImage` or a translucent color ends at the safe area.
     type: Titanium.UI.View
     since: 3.2.0
     platforms: [android, iphone, ipad, macos]
@@ -911,6 +915,9 @@ properties:
         In Alloy you can specify this property with a `<HeaderView>` child element of a `<ListView>`
         element (see Examples).
 
+        On iOS, the view is kept between the left and right safe area (the notch in landscape).
+        A solid, opaque `backgroundColor` of the view still fills the full width of the list;
+        a `backgroundGradient`, a `backgroundImage` or a translucent color ends at the safe area.
     type: Titanium.UI.View
     since: 3.2.0
     platforms: [android, iphone, ipad, macos]

@@ -427,7 +427,7 @@ public class WindowProxy extends TiWindowProxy implements TiActivityWindow
 		}
 
 		if (hasProperty(TiC.PROPERTY_UI_FLAGS)) {
-			int flags = TiConvert.toInt(getProperty(TiC.PROPERTY_UI_FLAGS));
+			int flags = TiConvert.toInt(getProperty(TiC.PROPERTY_UI_FLAGS), 0);
 			WindowInsetsControllerCompat insetsController = WindowCompat.getInsetsController(win, win.getDecorView());
 			if (insetsController != null) {
 				insetsController.setAppearanceLightStatusBars(
@@ -443,7 +443,7 @@ public class WindowProxy extends TiWindowProxy implements TiActivityWindow
 		}
 
 		if (hasProperty(TiC.PROPERTY_WINDOW_FLAGS)) {
-			if ((TiConvert.toInt(getProperty(TiC.PROPERTY_WINDOW_FLAGS)) & STATUS_BAR_LIGHT) != 0) {
+			if ((TiConvert.toInt(getProperty(TiC.PROPERTY_WINDOW_FLAGS), 0) & STATUS_BAR_LIGHT) != 0) {
 				WindowInsetsControllerCompat insetsController = WindowCompat
 					.getInsetsController(win, win.getDecorView());
 				if (insetsController != null) {

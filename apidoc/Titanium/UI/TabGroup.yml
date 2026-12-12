@@ -522,7 +522,7 @@ properties:
     type: Boolean
     default: false
     platforms: [android]
-    since: {android: "14.0.0"}
+    since: {android: "13.4.0"}
     availability: creation
 
   - name: editButtonTitle
@@ -727,7 +727,7 @@ properties:
   - name: flags
     summary: Additional flags to set on the TabGroup.
     description: |
-        Use <Titanium.UI.Android.STATUS_BAR_LIGHT> to set the status bar text color to light mode.
+        Use <Titanium.Android.STATUS_BAR_LIGHT> to set the status bar text color to light mode.
     platforms: [android]
     type: Number
     since: "12.7.0"
