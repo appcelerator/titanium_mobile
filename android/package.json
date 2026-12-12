@@ -17,6 +17,11 @@
 		"mode": "release",
 		"integrity": "sha512-A0tV+fYtkpKfIF5roRTCFPtdULMFygmfWlEuuHOBjC3q4rz/mKnAsJTYBlqayC/4oYEWehj867Oh1o6vy26XHQ=="
 	},
+	"v8SnapshotTools": {
+		"version": "2.0.0",
+		"url": "https://migaweb.de/v8-snapshot-tools-2.0.0.zip",
+		"integrity": "sha512-C7fOb985ybuhCJDD/RtohkbW2C/nQRPnczqe3Ka28QXUR52AuEZIX/MjT0eBc0Bcp9BB4YeIe/A1dwHkCprUGg=="
+	},
 	"minSDKVersion": "24",
 	"compileSDKVersion": "36",
 	"vendorDependencies": {
