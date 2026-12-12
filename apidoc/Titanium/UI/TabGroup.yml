@@ -147,6 +147,14 @@ events:
 
   - name: close
     summary: Fired when the tab group is closed.
+    description: |
+        On Android, this event does not fire when the OS destroys the activity of the tab group and
+        creates it again. This happens after a light/dark theme switch, when memory is low, or with
+        "Don't keep activities" enabled. The tab group stays open in this case.
+
+        To save state before the OS destroys the activity, use the
+        [onPause](Titanium.Android.Activity.onPause) or [onStop](Titanium.Android.Activity.onStop)
+        callback of the activity.
     since: {android: "7.1.0"}
     platforms: [iphone, ipad, android, macos]
 
@@ -177,6 +185,9 @@ events:
 
   - name: open
     summary: Fired when the tab group is opened.
+    description: |
+        On Android, this event does not fire a second time when the OS destroys the activity of the
+        tab group and creates it again.
 
 methods:
   - name: addTab

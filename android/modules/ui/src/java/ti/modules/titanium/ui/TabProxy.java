@@ -202,14 +202,14 @@ public class TabProxy extends TiViewProxy
 
 	void close(boolean activityIsFinishing)
 	{
+		// If the OS re-creates the tab group's activity, then the tab's window stays open.
+		// Keep it flagged as opened, so that it fires no "close" event and no 2nd "open" event.
+		if (!activityIsFinishing) {
+			return;
+		}
 		if (windowOpened && window != null) {
 			windowOpened = false;
-			KrollDict data = null;
-			if (!activityIsFinishing) {
-				data = new KrollDict();
-				data.put("_closeFromActivityForcedToDestroy", true);
-			}
-			window.fireSyncEvent(TiC.EVENT_CLOSE, data);
+			window.fireSyncEvent(TiC.EVENT_CLOSE, null);
 		}
 	}
 

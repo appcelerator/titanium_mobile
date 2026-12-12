@@ -788,7 +788,10 @@ public class TabGroupProxy extends TiWindowProxy implements TiActivityWindow
 		restoreActivityState();
 
 		// Fire open event before we load and focus on first tab.
-		fireEvent(TiC.EVENT_OPEN, null);
+		// Do not fire a 2nd "open" event if the OS re-created the activity of this open tab group.
+		if (!consumeActivityRecreated()) {
+			fireEvent(TiC.EVENT_OPEN, null);
+		}
 
 		// Finish open handling by loading proxy settings.
 		handlePostOpen();
