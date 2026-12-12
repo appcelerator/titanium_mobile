@@ -267,6 +267,55 @@ describe('Titanium.UI.ImageView', function () {
 		});
 	});
 
+	// tidev/titanium-sdk#14684: on iOS, an 'error' event delivered to an ImageView whose JavaScript object the
+	// garbage collector had already reclaimed crashed the app in KrollGetProperty. Each round starts loads that
+	// are refused at once, then removes the views, drops every reference to them and allocates garbage in the
+	// same tick, so the collector can run before the queued 'error' events are delivered.
+	it.ios('does not crash when error fires after the view and its listener were garbage collected', function (finish) {
+		this.timeout(20000);
+
+		const ROUNDS = 40;
+		const VIEWS_PER_ROUND = 24;
+		let round = 0;
+		let timer = null;
+		win = Ti.UI.createWindow();
+		const container = Ti.UI.createView();
+		win.add(container);
+
+		function rebuild() {
+			round++;
+			const holder = Ti.UI.createView();
+			for (let i = 0; i < VIEWS_PER_ROUND; i++) {
+				const cell = Ti.UI.createView({ width: 80, height: 100 });
+				const image = Ti.UI.createImageView({ width: 80, height: 100, image: `http://127.0.0.1:1/gc-${round}-${i}.png` });
+				image.addEventListener('error', () => {
+					// Touches the cell and the image, which are only reachable from this listener.
+					cell.remove(image);
+					cell.backgroundColor = 'red';
+				});
+				cell.add(image);
+				holder.add(cell);
+				image.toImage(); // Creates the native view, which starts the load right away.
+			}
+			container.add(holder);
+			container.remove(holder);
+			const junk = [];
+			for (let j = 0; j < 40000; j++) {
+				junk.push({ a: j, b: `x${j}` });
+			}
+			if (round >= ROUNDS) {
+				clearInterval(timer);
+				// Give the last round's events time to be delivered before the test passes.
+				setTimeout(finish, 1000);
+			}
+		}
+
+		win.addEventListener('open', () => {
+			timer = setInterval(rebuild, 100);
+		});
+		win.open();
+	});
+
 	describe.android('.imageTouchFeedback', () => {
 		function test(imageViewProperties, finish) {
 			win = Ti.UI.createWindow();

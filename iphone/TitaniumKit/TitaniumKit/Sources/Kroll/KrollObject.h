@@ -109,4 +109,14 @@ bool KrollDeleteProperty(JSContextRef ctx, JSObjectRef object, JSStringRef prope
 - (void)applyGarbageCollectionSafeguard;
 - (void)removeGarbageCollectionSafeguard;
 
+/**
+ Whether the underlying JSObjectRef is still alive, i.e. JavaScriptCore has not garbage collected it.
+
+ JavaScriptCore sweeps collected objects lazily, so KrollFinalizer (which sets `finalized`) can run long
+ after the object died. Until then native code must not hand the object to JavaScript, deliver an event
+ to it or touch anything stored on it. Only meaningful on the JS thread; elsewhere it assumes the object
+ is alive.
+ */
+- (BOOL)isJsobjectAlive;
+
 @end

@@ -511,17 +511,24 @@ CFMutableSetRef krollBridgeRegistry = nil;
   if (proxy == nil) {
     return NO;
   }
-  BOOL result = NO;
-  os_unfair_lock_lock(&proxyLock);
-
-  if (registeredProxies != NULL) {
-    result = (CFDictionaryGetCountOfKey(registeredProxies, proxy) != 0);
-  }
-  os_unfair_lock_unlock(&proxyLock);
-  return result;
+  return [self krollObjectForProxy:proxy] != nil;
 }
 
 - (id)krollObjectForProxy:(id)proxy
+{
+  KrollObject *result = [self registeredKrollObjectForProxy:proxy];
+  if (result != nil && ![result isJsobjectAlive]) {
+    // The JS object was garbage collected, but JavaScriptCore sweeps lazily, so KrollFinalizer has not
+    // unregistered it yet. Do that now, so nothing reaches the dead object meanwhile: events find no
+    // listeners and the next conversion to JS creates a fresh object. The finalizer sees the proxy is no
+    // longer registered to this object and leaves the registry alone.
+    [self unregisterProxy:proxy];
+    return nil;
+  }
+  return result;
+}
+
+- (id)registeredKrollObjectForProxy:(id)proxy
 {
   id result = nil;
   os_unfair_lock_lock(&proxyLock);

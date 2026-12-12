@@ -206,6 +206,8 @@ void TiBindingEventProcess(TiBindingRunLoop runloop, void *payload)
   JSValueRef eventStringRef = NULL;
   JSValueRef eventSourceRef = NULL;
 
+  // nil once the target's JS object was garbage collected (its listeners went with it): the event then
+  // finds no callbacks here and bubbles on.
   KrollObject *targetKrollObject = [event->targetProxy krollObjectForContext:runloop];
   JSObjectRef callbacksObjectRef = [targetKrollObject callbacksForEvent:event->eventStringRef];
   int callbackCount = 0;

@@ -210,14 +210,16 @@ JSValueRef TiBindingTiValueFromProxy(JSContextRef jsContext, TiProxy *obj)
   KrollContext *context = GetKrollContext(jsContext);
   KrollBridge *ourBridge = (KrollBridge *)[context delegate];
   if (ourBridge != nil) {
-    if (![ourBridge usesProxy:obj]) {
+    // nil when the proxy has no JS object yet, or when its JS object was garbage collected and not yet
+    // finalized (see KrollBridge krollObjectForProxy:). Either way JavaScript gets a fresh one.
+    KrollObject *objKrollObject = [ourBridge krollObjectForProxy:obj];
+    if (objKrollObject == nil) {
       if (![context isKJSThread]) {
         DebugLog(@"[WARN] Creating %@ in a different context than the calling function.", obj);
         ourBridge = [KrollBridge krollBridgeForThreadName:[[NSThread currentThread] name]];
       }
       return [[ourBridge registerProxy:obj] jsobject];
     }
-    KrollObject *objKrollObject = [ourBridge krollObjectForProxy:obj];
     JSValueRef valueRef = [objKrollObject jsobject];
     [objKrollObject removeGarbageCollectionSafeguard];
     return valueRef;
