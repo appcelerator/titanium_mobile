@@ -534,6 +534,7 @@ public class TiC
 	public static final String PROPERTY_LATITUDE = "latitude";
 	public static final String PROPERTY_LATITUDE_DELTA = "latitudeDelta";
 	public static final String PROPERTY_LAYOUT = "layout";
+	public static final String PROPERTY_LAZY_LOADING_ENABLED = "lazyLoadingEnabled";
 	public static final String PROPERTY_LAYOUT_ID = "layoutId";
 	public static final String PROPERTY_LEFT_DRAWER_LOCK_MODE = "leftDrawerLockMode";
 

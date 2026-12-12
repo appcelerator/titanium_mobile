@@ -184,11 +184,15 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 	protected PagerAdapter tabGroupPagerAdapter;
 	protected ViewPager tabGroupViewPager;
 	protected TiInsetsProvider insetsProvider = new TiInsetsProvider();
+	// True if the views of a tab's window are created when the tab is shown for the first time.
+	protected final boolean lazyLoadingEnabled;
 	// endregion
 
 	// region private fields
 	private boolean autoTabTitle = false;
 	private int lastTab = -1;
+	// True while the user drags the pages of the ViewPager, and until the pages come to rest.
+	private boolean isDraggingPages;
 	private AtomicLong fragmentIdGenerator = new AtomicLong();
 	private ArrayList<Long> tabFragmentIDs = new ArrayList<Long>();
 	protected ArrayList<TiUITab> tabs = new ArrayList<TiUITab>();
@@ -230,6 +234,8 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 		} catch (Exception ex) {
 			Log.e(TAG, "Failed to fetch color from theme.", ex);
 		}
+
+		this.lazyLoadingEnabled = TiConvert.toBoolean(proxy.getProperty(TiC.PROPERTY_LAZY_LOADING_ENABLED), false);
 
 		this.tabGroupPagerAdapter = new TabGroupFragmentPagerAdapter(activity.getSupportFragmentManager());
 
@@ -445,6 +451,18 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 	}
 
 	/**
+	 * Creates the content of the given tab if the tab group uses "lazyLoadingEnabled".
+	 *
+	 * @param tabIndex the index of the tab. An index outside of the tab list is ignored.
+	 */
+	private void loadTabContent(int tabIndex)
+	{
+		if ((tabIndex >= 0) && (tabIndex < this.tabs.size())) {
+			this.tabs.get(tabIndex).loadContentView();
+		}
+	}
+
+	/**
 	 * Changes the selected tab of the group.
 	 *
 	 * @param tabIndex the index of the tab that will become selected
@@ -458,6 +476,15 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 			@Override
 			public void onPageScrolled(int i, float v, int i1)
 			{
+				// A swipe shows the next page before it is selected. Create its content now.
+				// A scroll that was started by a tab click skips the pages between and only loads its target.
+				if (lazyLoadingEnabled && isDraggingPages) {
+					loadTabContent(i);
+					if (v > 0) {
+						loadTabContent(i + 1);
+					}
+				}
+
 				if (autoTabTitle && i != lastTab) {
 					if (tabs.get(i).getWindowProxy() != null) {
 						updateTitle(tabs.get(i).getWindowProxy().getProperty(TiC.PROPERTY_TITLE).toString());
@@ -476,6 +503,11 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 			@Override
 			public void onPageScrollStateChanged(int i)
 			{
+				if (i == ViewPager.SCROLL_STATE_DRAGGING) {
+					isDraggingPages = true;
+				} else if (i == ViewPager.SCROLL_STATE_IDLE) {
+					isDraggingPages = false;
+				}
 			}
 		});
 
@@ -789,6 +821,7 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 		{
 			TabFragment tabFragment = new TabFragment();
 			tabFragment.setTab(tabs.get(i));
+			tabFragment.setLazyLoadingEnabled(lazyLoadingEnabled);
 			return tabFragment;
 		}
 
@@ -845,6 +878,20 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 			TabFragment fragment = (TabFragment) super.instantiateItem(container, position);
 			return fragment;
 		}
+
+		// The ViewPager calls this for the page that it shows as the current page.
+		// This covers the first tab, a tab click, a swipe, and a tab that was selected by the app.
+		@Override
+		public void setPrimaryItem(ViewGroup container, int position, Object object)
+		{
+			if (lazyLoadingEnabled && (object instanceof TabFragment)) {
+				TiUITab tab = ((TabFragment) object).getTab();
+				if (tab != null) {
+					tab.loadContentView();
+				}
+			}
+			super.setPrimaryItem(container, position, object);
+		}
 	}
 
 	/**
@@ -853,10 +900,16 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 	public static class TabFragment extends Fragment
 	{
 		private TiUITab tab;
+		private boolean lazyLoadingEnabled;
 
 		public void setTab(TiUITab tab)
 		{
 			this.tab = tab;
+		}
+
+		public void setLazyLoadingEnabled(boolean value)
+		{
+			this.lazyLoadingEnabled = value;
 		}
 
 		public TiUITab getTab()
@@ -880,7 +933,8 @@ public abstract class TiUIAbstractTabGroup extends TiUIView
 			}
 
 			// We have our tab object. Have it generate the tab's views and return them.
-			return tab.getContentView();
+			// With lazy loading, the tab returns an empty container and fills it when the tab is shown.
+			return this.lazyLoadingEnabled ? tab.getLazyContentView() : tab.getContentView();
 		}
 	}
 }
