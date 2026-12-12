@@ -69,14 +69,32 @@ void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
   }
   // A layout pass can enqueue further proxies (e.g. the safe area view of a window), so run a few passes.
   for (NSUInteger pass = 0; pass < 4; pass++) {
-    __block BOOL hasPendingProxies = NO;
+    __block NSMutableArray *readyProxies = nil;
     dispatch_sync(layoutQueue, ^{
-      hasPendingProxies = [layoutArray count] > 0;
+      // Proxies of a window that is still about to open stay in the queue for the layout timer. Laying them out
+      // now would be a no-op that removes them from the queue while they are still flagged as enqueued, so
+      // they would never be laid out again.
+      for (TiViewProxy *thisProxy in layoutArray) {
+        if ([thisProxy windowHasOpened]) {
+          if (readyProxies == nil) {
+            readyProxies = [[NSMutableArray alloc] init];
+          }
+          [readyProxies addObject:thisProxy];
+        }
+      }
+      if (readyProxies != nil) {
+        [layoutArray removeObjectsInArray:readyProxies];
+      }
     });
-    if (!hasPendingProxies) {
+    if (readyProxies == nil) {
       break;
     }
-    performLayoutRefresh(NULL, NULL);
+    layoutRefreshInProgress = YES;
+    for (TiViewProxy *thisProxy in readyProxies) {
+      [TiLayoutQueue layoutProxy:thisProxy];
+    }
+    layoutRefreshInProgress = NO;
+    RELEASE_TO_NIL(readyProxies);
   }
 }
 
