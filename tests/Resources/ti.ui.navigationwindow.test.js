@@ -339,4 +339,32 @@ describe('Titanium.UI.Window', function () {
 		console.log('opening navigation window...');
 		nav.open();
 	});
+
+	it.ios('TabGroup as root window', function (finish) {
+		const winA = Ti.UI.createWindow({ extendSafeArea: false, navBarHidden: true });
+		const winB = Ti.UI.createWindow({ extendSafeArea: false, navBarHidden: true });
+		const tabGroup = Ti.UI.createTabGroup();
+		tabGroup.addTab(Ti.UI.createTab({ title: 'Tab A', window: winA }));
+		tabGroup.addTab(Ti.UI.createTab({ title: 'Tab B', window: winB }));
+		nav = Ti.UI.createNavigationWindow({ window: tabGroup });
+
+		let openCount = 0;
+		tabGroup.addEventListener('open', () => openCount++);
+		// The tab group opens once, shows its first tab and can switch to the second one.
+		winA.addEventListener('focus', function onFocus() {
+			winA.removeEventListener('focus', onFocus);
+			tabGroup.activeTab = 1;
+		});
+		winB.addEventListener('focus', function onFocus() {
+			winB.removeEventListener('focus', onFocus);
+			try {
+				should(openCount).eql(1);
+				should(tabGroup.activeTab.title).eql('Tab B');
+			} catch (err) {
+				return finish(err);
+			}
+			finish();
+		});
+		nav.open();
+	});
 });

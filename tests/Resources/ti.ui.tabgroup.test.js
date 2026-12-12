@@ -685,6 +685,37 @@ describe('Titanium.UI.TabGroup', function () {
 		});
 	});
 
+	it.ios('lays out a tab within the safe area on its first visit', finish => {
+		const winA = Ti.UI.createWindow({ extendSafeArea: false, navBarHidden: true });
+		const winB = Ti.UI.createWindow({ extendSafeArea: false, navBarHidden: true });
+		const content = Ti.UI.createView({ backgroundColor: 'red' });
+		winB.add(content);
+		tabGroup = Ti.UI.createTabGroup();
+		tabGroup.addTab(Ti.UI.createTab({ title: 'Tab A', window: winA }));
+		tabGroup.addTab(Ti.UI.createTab({ title: 'Tab B', window: winB }));
+
+		winB.addEventListener('focus', function onFocus() {
+			winB.removeEventListener('focus', onFocus);
+			// The safe area of a tab is only known once it is shown. Its content has to be laid out for it
+			// right away and must not change its size again a moment later.
+			const firstHeight = content.rect.height;
+			setTimeout(() => {
+				try {
+					should(firstHeight).be.above(0);
+					should(content.rect.height).eql(firstHeight);
+				} catch (err) {
+					return finish(err);
+				}
+				finish();
+			}, 500);
+		});
+		winA.addEventListener('focus', function onFocus() {
+			winA.removeEventListener('focus', onFocus);
+			tabGroup.activeTab = 1;
+		});
+		tabGroup.open();
+	});
+
 	it('icon-only tabs - default style', finish => {
 		this.timeout(5000);
 		tabGroup = Ti.UI.createTabGroup({

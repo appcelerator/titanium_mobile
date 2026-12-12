@@ -705,10 +705,17 @@ DEFINE_EXCEPTIONS
       ^{
         isTabBarHidden = NO;
         UIViewController *parentController = [self.proxy windowHoldingController];
-        [parentController addChildViewController:self.tabController];
+        // The tab controller is already attached if the tab group appeared before this block ran
+        // (see -[TiUITabGroupProxy viewWillAppear:]), e.g. as the root window of a NavigationWindow.
+        BOOL needsAttach = (self.tabController.parentViewController != parentController);
+        if (needsAttach) {
+          [parentController addChildViewController:self.tabController];
+        }
         [self addSubview:self.tabController.view];
         self.tabController.view.frame = self.bounds;
-        [self.tabController didMoveToParentViewController:parentController];
+        if (needsAttach) {
+          [self.tabController didMoveToParentViewController:parentController];
+        }
       },
       NO);
 }

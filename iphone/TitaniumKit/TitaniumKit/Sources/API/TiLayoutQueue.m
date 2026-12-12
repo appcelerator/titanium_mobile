@@ -17,6 +17,8 @@
 NSMutableArray *layoutArray = nil;
 CFRunLoopTimerRef layoutTimer = NULL;
 static dispatch_queue_t layoutQueue;
+// Only touched on the main thread
+static BOOL layoutRefreshInProgress = NO;
 
 void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
 {
@@ -31,9 +33,12 @@ void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
     }
   });
 
+  BOOL wasInProgress = layoutRefreshInProgress;
+  layoutRefreshInProgress = YES;
   for (TiViewProxy *thisProxy in localLayoutArray) {
     [TiLayoutQueue layoutProxy:thisProxy];
   }
+  layoutRefreshInProgress = wasInProgress;
   RELEASE_TO_NIL(localLayoutArray);
 }
 
@@ -55,6 +60,26 @@ void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
       layoutTimer = NULL;
     }
   });
+}
+
++ (BOOL)layoutProxyIfPending:(TiViewProxy *)proxy
+{
+  if (proxy == nil || ![NSThread isMainThread] || layoutRefreshInProgress) {
+    return NO;
+  }
+  // A proxy of a window that is still about to open stays in the queue for the layout timer. Laying it out now
+  // would be a no-op that removes it from the queue while it is still flagged as enqueued, so it would never be
+  // laid out again.
+  if (![proxy windowHasOpened] || ![proxy willBeRelaying]) {
+    return NO;
+  }
+  dispatch_sync(layoutQueue, ^{
+    [layoutArray removeObject:proxy];
+  });
+  layoutRefreshInProgress = YES;
+  [TiLayoutQueue layoutProxy:proxy];
+  layoutRefreshInProgress = NO;
+  return YES;
 }
 
 + (void)layoutProxy:(TiViewProxy *)thisProxy

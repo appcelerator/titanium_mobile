@@ -117,7 +117,10 @@
   JSContext *context = [self currentContext];
 
   if (window == rootWindow) {
-    [rootWindow windowWillOpen];
+    if (![rootWindow windowHasOpened]) {
+      // Already done in -rootController if the root window got its first layout early.
+      [rootWindow windowWillOpen];
+    }
     [rootWindow windowDidOpen];
     return [KrollPromise resolved:@[] inContext:context];
   }
@@ -289,6 +292,13 @@
     [rootWindow setTab:(TiViewProxy<TiTab> *)self];
     [rootWindow setParentOrientationController:self];
     [rootWindow open:nil];
+    if ([NSThread isMainThread]) {
+      // The open above finishes on the next run loop turn, but the root window is part of the view hierarchy as
+      // soon as the navigation window is shown. Do its first layout now, so no frame is drawn without it.
+      // The remaining open steps (e.g. the open event) still run in their usual order.
+      [rootWindow parentWillShow];
+      [rootWindow windowWillOpen];
+    }
   }
   return [rootWindow hostingController];
 }
