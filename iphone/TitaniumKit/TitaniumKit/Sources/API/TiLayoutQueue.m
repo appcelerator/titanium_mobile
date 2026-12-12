@@ -62,40 +62,24 @@ void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
   });
 }
 
-+ (void)layoutPendingProxies
++ (BOOL)layoutProxyIfPending:(TiViewProxy *)proxy
 {
-  if (![NSThread isMainThread] || layoutRefreshInProgress) {
-    return;
+  if (proxy == nil || ![NSThread isMainThread] || layoutRefreshInProgress) {
+    return NO;
   }
-  // A layout pass can enqueue further proxies (e.g. the safe area view of a window), so run a few passes.
-  for (NSUInteger pass = 0; pass < 4; pass++) {
-    __block NSMutableArray *readyProxies = nil;
-    dispatch_sync(layoutQueue, ^{
-      // Proxies of a window that is still about to open stay in the queue for the layout timer. Laying them out
-      // now would be a no-op that removes them from the queue while they are still flagged as enqueued, so
-      // they would never be laid out again.
-      for (TiViewProxy *thisProxy in layoutArray) {
-        if ([thisProxy windowHasOpened]) {
-          if (readyProxies == nil) {
-            readyProxies = [[NSMutableArray alloc] init];
-          }
-          [readyProxies addObject:thisProxy];
-        }
-      }
-      if (readyProxies != nil) {
-        [layoutArray removeObjectsInArray:readyProxies];
-      }
-    });
-    if (readyProxies == nil) {
-      break;
-    }
-    layoutRefreshInProgress = YES;
-    for (TiViewProxy *thisProxy in readyProxies) {
-      [TiLayoutQueue layoutProxy:thisProxy];
-    }
-    layoutRefreshInProgress = NO;
-    RELEASE_TO_NIL(readyProxies);
+  // A proxy of a window that is still about to open stays in the queue for the layout timer. Laying it out now
+  // would be a no-op that removes it from the queue while it is still flagged as enqueued, so it would never be
+  // laid out again.
+  if (![proxy windowHasOpened] || ![proxy willBeRelaying]) {
+    return NO;
   }
+  dispatch_sync(layoutQueue, ^{
+    [layoutArray removeObject:proxy];
+  });
+  layoutRefreshInProgress = YES;
+  [TiLayoutQueue layoutProxy:proxy];
+  layoutRefreshInProgress = NO;
+  return YES;
 }
 
 + (void)layoutProxy:(TiViewProxy *)thisProxy

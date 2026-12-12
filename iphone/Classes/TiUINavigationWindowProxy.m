@@ -117,7 +117,10 @@
   JSContext *context = [self currentContext];
 
   if (window == rootWindow) {
-    [rootWindow windowWillOpen];
+    if (![rootWindow windowHasOpened]) {
+      // Already done in -rootController if the root window got its first layout early.
+      [rootWindow windowWillOpen];
+    }
     [rootWindow windowDidOpen];
     return [KrollPromise resolved:@[] inContext:context];
   }

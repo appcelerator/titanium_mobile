@@ -9,6 +9,7 @@
 #import "TiApp.h"
 #import "TiLayoutQueue.h"
 #import "TiSceneRegistry.h"
+#import "TiUIWindowProxy.h"
 
 @implementation TiViewController
 
@@ -83,6 +84,17 @@
 }
 #endif
 
+#ifndef TI_USE_AUTOLAYOUT
+- (void)layoutPendingWindow
+{
+  [TiLayoutQueue layoutProxyIfPending:_proxy];
+  if ([_proxy isKindOfClass:[TiUIWindowProxy class]]) {
+    // Laying out the window moves its safe area view, which gets queued on its own.
+    [TiLayoutQueue layoutProxyIfPending:[(TiUIWindowProxy *)_proxy safeAreaViewProxy]];
+  }
+}
+#endif
+
 - (void)viewDidLayoutSubviews
 {
 #ifdef DEVELOPER
@@ -97,7 +109,12 @@
     // The size or the safe area changed during this UIKit layout pass (e.g. a tab that is shown for the first
     // time only gets its safe area once it is in the window). Waiting for the layout timer would draw one frame
     // with the old layout, so the content would jump into the safe area afterwards.
-    [TiLayoutQueue layoutPendingProxies];
+    // Only this window is laid out here, everything else that is queued stays with the layout timer.
+    [self layoutPendingWindow];
+    if ([_proxy willBeRelaying]) {
+      // The safe area changed while the window was laid out, which queues the window once more.
+      [self layoutPendingWindow];
+    }
   }
 #endif
   [super viewDidLayoutSubviews];

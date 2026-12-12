@@ -30,11 +30,15 @@
 + (void)layoutProxy:(TiViewProxy *)thisProxy;
 
 /**
- Lays out all queued view proxies right away instead of waiting for the layout timer.
+ Lays out a single queued view proxy (and its children) right away instead of waiting for the layout timer.
  Use it from within a UIKit layout pass, so the result is part of the frame that is about to be drawn.
- Does nothing off the main thread or while the queue is already being processed.
+ All other queued proxies stay in the queue for the layout timer.
+ Does nothing off the main thread, while the queue is being processed, or if the proxy is not queued or its
+ window has not opened yet.
+ @param proxy The view proxy to layout.
+ @return YES if the proxy was laid out.
  */
-+ (void)layoutPendingProxies;
++ (BOOL)layoutProxyIfPending:(TiViewProxy *)proxy;
 
 + (void)resetQueue;
 @end
