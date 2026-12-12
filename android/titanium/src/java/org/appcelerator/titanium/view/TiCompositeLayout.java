@@ -8,6 +8,7 @@
 package org.appcelerator.titanium.view;
 
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.TreeSet;
 
@@ -64,6 +65,11 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 
 	private TreeSet<View> viewSorter;
 	private boolean needsSort;
+
+	// True if the drawable state of this layout includes the drawable states of its child views.
+	private boolean addStatesFromChildren;
+	// The distinct state attributes of the child views. Kept as a field to avoid an allocation per refresh.
+	private int[] childStateAttributes = new int[8];
 
 	// Used to clip a child to its outline on a software canvas.
 	private Outline childOutline;
@@ -375,6 +381,100 @@ public class TiCompositeLayout extends ViewGroup implements OnHierarchyChangeLis
 	public int getChildFillHeight()
 	{
 		return this.childFillHeight;
+	}
+
+	/**
+	 * Sets if the drawable state of this layout includes the drawable states of its child views.
+	 * <p>
+	 * This layout keeps its own flag and does not set the flag of ViewGroup. ViewGroup copies the state of every
+	 * child into one array and searches the end of that array for each child. The time for one refresh then grows
+	 * with the square of the child count, and Android does a refresh for each child that it adds.
+	 * @param addsStates Set true to include the drawable states of the child views.
+	 */
+	@Override
+	public void setAddStatesFromChildren(boolean addsStates)
+	{
+		if (this.addStatesFromChildren != addsStates) {
+			this.addStatesFromChildren = addsStates;
+			refreshDrawableState();
+		}
+	}
+
+	@Override
+	public boolean addStatesFromChildren()
+	{
+		return this.addStatesFromChildren;
+	}
+
+	@Override
+	public void childDrawableStateChanged(View child)
+	{
+		super.childDrawableStateChanged(child);
+
+		// A child that duplicates the state of this layout must not change the state of this layout.
+		// This layout would refresh the child again, without end.
+		if (this.addStatesFromChildren && (child != null) && !child.isDuplicateParentStateEnabled()) {
+			refreshDrawableState();
+		}
+	}
+
+	@Override
+	protected int[] onCreateDrawableState(int extraSpace)
+	{
+		if (!this.addStatesFromChildren) {
+			return super.onCreateDrawableState(extraSpace);
+		}
+
+		// Collect each state attribute of the child views once. A drawable only tests if an attribute is
+		// in the state, so the result is the same as the full list that ViewGroup makes.
+		int attributeCount = 0;
+		int[] lastChildState = null;
+		final int childCount = getChildCount();
+		for (int index = 0; index < childCount; index++) {
+			View child = getChildAt(index);
+			if (child.isDuplicateParentStateEnabled()) {
+				continue;
+			}
+
+			// Views in the same state share one array. Skip an array that was handled for the last child.
+			int[] childState = child.getDrawableState();
+			if ((childState == null) || (childState == lastChildState)) {
+				continue;
+			}
+			lastChildState = childState;
+
+			for (int attribute : childState) {
+				if (attribute == 0) {
+					continue;
+				}
+				boolean isKnown = false;
+				for (int i = 0; i < attributeCount; i++) {
+					if (this.childStateAttributes[i] == attribute) {
+						isKnown = true;
+						break;
+					}
+				}
+				if (!isKnown) {
+					if (attributeCount == this.childStateAttributes.length) {
+						this.childStateAttributes = Arrays.copyOf(this.childStateAttributes, attributeCount * 2);
+					}
+					this.childStateAttributes[attributeCount++] = attribute;
+				}
+			}
+		}
+		if (attributeCount == 0) {
+			return super.onCreateDrawableState(extraSpace);
+		}
+
+		// Add the attributes after the last attribute of this layout.
+		// This keeps the unused "extraSpace" entries at the end of the array for subclasses.
+		int[] state = super.onCreateDrawableState(extraSpace + attributeCount);
+		int end = state.length - 1;
+		while ((end >= 0) && (state[end] == 0)) {
+			end--;
+		}
+		System.arraycopy(this.childStateAttributes, 0, state, end + 1, attributeCount);
+		return state;
 	}
 
 	public void resort()
