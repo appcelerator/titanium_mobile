@@ -214,6 +214,18 @@ public abstract class TiApplication extends Application implements KrollApplicat
 		}
 	}
 
+	// Moves the tracked activity that is still resumed, if there is one, to the top of the stack.
+	public static void moveResumedToTopOfActivityStack()
+	{
+		for (int i = activityStack.size() - 1; i >= 0; i--) {
+			Activity activity = activityStack.get(i).get();
+			if ((activity instanceof TiBaseActivity) && ((TiBaseActivity) activity).isResumed) {
+				moveToTopOfActivityStack(activity);
+				return;
+			}
+		}
+	}
+
 	// Calls finish on the list of activities in the stack. This should only be called when we want to terminate the
 	// application (typically when the root activity is destroyed)
 	public static void terminateActivityStack()
