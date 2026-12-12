@@ -774,13 +774,25 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 		}
 	}
 
+	/**
+	 * Converts the value of a layout property such as "top" or "width" to a TiDimension object.
+	 * A number takes the path without string parsing, because JavaScript sets these properties often.
+	 */
+	private static TiDimension toLayoutDimension(Object value, int valueType)
+	{
+		if (value instanceof Number) {
+			return TiDimension.fromNumber((Number) value, valueType);
+		}
+		return TiConvert.toTiDimension(TiConvert.toString(value), valueType);
+	}
+
 	public void propertyChanged(String key, Object oldValue, Object newValue, KrollProxy proxy)
 	{
 		if (key.equals(TiC.PROPERTY_LEFT)) {
 			resetPostAnimationValues();
 			resetTranslationX();
 			if (newValue != null) {
-				layoutParams.optionLeft = TiConvert.toTiDimension(TiConvert.toString(newValue), TiDimension.TYPE_LEFT);
+				layoutParams.optionLeft = toLayoutDimension(newValue, TiDimension.TYPE_LEFT);
 			} else {
 				layoutParams.optionLeft = null;
 			}
@@ -789,7 +801,7 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 			resetPostAnimationValues();
 			resetTranslationY();
 			if (newValue != null) {
-				layoutParams.optionTop = TiConvert.toTiDimension(TiConvert.toString(newValue), TiDimension.TYPE_TOP);
+				layoutParams.optionTop = toLayoutDimension(newValue, TiDimension.TYPE_TOP);
 			} else {
 				layoutParams.optionTop = null;
 			}
@@ -805,7 +817,7 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 			resetTranslationX();
 			if (newValue != null) {
 				layoutParams.optionRight =
-					TiConvert.toTiDimension(TiConvert.toString(newValue), TiDimension.TYPE_RIGHT);
+					toLayoutDimension(newValue, TiDimension.TYPE_RIGHT);
 			} else {
 				layoutParams.optionRight = null;
 			}
@@ -815,7 +827,7 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 			resetTranslationY();
 			if (newValue != null) {
 				layoutParams.optionBottom =
-					TiConvert.toTiDimension(TiConvert.toString(newValue), TiDimension.TYPE_BOTTOM);
+					toLayoutDimension(newValue, TiDimension.TYPE_BOTTOM);
 			} else {
 				layoutParams.optionBottom = null;
 			}
@@ -841,7 +853,7 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 					layoutParams.autoFillsHeight = true;
 				} else if (!newValue.equals(TiC.SIZE_AUTO)) {
 					layoutParams.optionHeight =
-						TiConvert.toTiDimension(TiConvert.toString(newValue), TiDimension.TYPE_HEIGHT);
+						toLayoutDimension(newValue, TiDimension.TYPE_HEIGHT);
 					layoutParams.sizeOrFillHeightEnabled = false;
 				}
 			} else {
@@ -864,7 +876,7 @@ public abstract class TiUIView implements KrollProxyListener, OnFocusChangeListe
 					layoutParams.autoFillsWidth = true;
 				} else if (!newValue.equals(TiC.SIZE_AUTO)) {
 					layoutParams.optionWidth =
-						TiConvert.toTiDimension(TiConvert.toString(newValue), TiDimension.TYPE_WIDTH);
+						toLayoutDimension(newValue, TiDimension.TYPE_WIDTH);
 					layoutParams.sizeOrFillWidthEnabled = false;
 				}
 			} else {

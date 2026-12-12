@@ -128,33 +128,61 @@ public class TiDimension
 					if (unit == null) {
 						unit = TiApplication.getInstance().getDefaultUnit();
 					}
-					if (UNIT_PX.equals(unit) || UNIT_SYSTEM.equals(unit)) {
-						this.units = TypedValue.COMPLEX_UNIT_PX;
-					} else if (UNIT_PT.equals(unit)) {
-						this.units = TypedValue.COMPLEX_UNIT_PT;
-					} else if (UNIT_DP.equals(unit) || UNIT_DIP.equals(unit)) {
-						this.units = TypedValue.COMPLEX_UNIT_DIP;
-					} else if (UNIT_SP.equals(unit) || UNIT_SIP.equals(unit)) {
-						this.units = TypedValue.COMPLEX_UNIT_SP;
-					} else if (UNIT_PERCENT.equals(unit)) {
-						this.units = COMPLEX_UNIT_PERCENT;
-					} else if (UNIT_MM.equals(unit)) {
-						this.units = TypedValue.COMPLEX_UNIT_MM;
-					} else if (UNIT_CM.equals(unit)) {
-						this.units = COMPLEX_UNIT_CM;
-					} else if (UNIT_IN.equals(unit)) {
-						this.units = TypedValue.COMPLEX_UNIT_IN;
-					} else {
-						if (unit != null) {
-							Log.w(TAG, "Unknown unit: " + unit, Log.DEBUG_MODE);
-						}
-					}
+					this.units = toUnits(unit);
 				}
 			} else if (svalue.trim().equals(UNIT_AUTO)) {
 				this.value = Integer.MIN_VALUE;
 				this.units = COMPLEX_UNIT_AUTO;
 			}
 		}
+	}
+
+	/**
+	 * Creates a TiDimension object from a number that has no unit, such as a JavaScript number.
+	 * The result is the same as for the number in string form, which uses the default unit of the app.
+	 * This method does not convert the number to a string and does not parse it.
+	 * @param value the number to use.
+	 * @param valueType the valueType to set. Refer to {@link #TiDimension(String, int)} for the supported types.
+	 * @return a TiDimension instance.
+	 */
+	public static TiDimension fromNumber(Number value, int valueType)
+	{
+		// The string parser reads the number as a float. Do the same, so that both paths give the same pixels.
+		float floatValue = value.floatValue();
+		if (Float.isNaN(floatValue) || Float.isInfinite(floatValue)) {
+			return new TiDimension(value.toString(), valueType);
+		}
+		return new TiDimension(floatValue, valueType, toUnits(TiApplication.getInstance().getDefaultUnit()));
+	}
+
+	/**
+	 * Converts a unit name such as "dp" to its unit constant.
+	 * @param unit the name of the unit. Can be null.
+	 * @return the unit constant, or {@link TypedValue#COMPLEX_UNIT_PX} if the unit is null or unknown.
+	 */
+	private static int toUnits(String unit)
+	{
+		if (UNIT_PX.equals(unit) || UNIT_SYSTEM.equals(unit)) {
+			return TypedValue.COMPLEX_UNIT_PX;
+		} else if (UNIT_PT.equals(unit)) {
+			return TypedValue.COMPLEX_UNIT_PT;
+		} else if (UNIT_DP.equals(unit) || UNIT_DIP.equals(unit)) {
+			return TypedValue.COMPLEX_UNIT_DIP;
+		} else if (UNIT_SP.equals(unit) || UNIT_SIP.equals(unit)) {
+			return TypedValue.COMPLEX_UNIT_SP;
+		} else if (UNIT_PERCENT.equals(unit)) {
+			return COMPLEX_UNIT_PERCENT;
+		} else if (UNIT_MM.equals(unit)) {
+			return TypedValue.COMPLEX_UNIT_MM;
+		} else if (UNIT_CM.equals(unit)) {
+			return COMPLEX_UNIT_CM;
+		} else if (UNIT_IN.equals(unit)) {
+			return TypedValue.COMPLEX_UNIT_IN;
+		}
+		if (unit != null) {
+			Log.w(TAG, "Unknown unit: " + unit, Log.DEBUG_MODE);
+		}
+		return TypedValue.COMPLEX_UNIT_PX;
 	}
 
 	/**

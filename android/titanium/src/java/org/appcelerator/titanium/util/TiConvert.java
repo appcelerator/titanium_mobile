@@ -18,7 +18,6 @@ import java.util.TimeZone;
 import org.appcelerator.kroll.KrollDict;
 import org.appcelerator.kroll.KrollProxy;
 import org.appcelerator.kroll.common.Log;
-import org.appcelerator.titanium.TiApplication;
 import org.appcelerator.titanium.TiBlob;
 import org.appcelerator.titanium.TiC;
 import org.appcelerator.titanium.TiDimension;
@@ -684,8 +683,8 @@ public class TiConvert
 	}
 
 	/**
-	 * Converts value to String, and if value is a Number, appends "px" to value,
-	 * then creates and returns a new TiDimension object with the new value and valueType.
+	 * Creates and returns a new TiDimension object from a Number or a String.
+	 * A Number uses the default unit of the app, refer to {@link TiDimension#fromNumber(Number, int)}.
 	 * Refer to {@link TiDimension#TiDimension(String, int)} for more details.
 	 * @param value the dimension value.
 	 * @param valueType the dimension type.
@@ -694,7 +693,7 @@ public class TiConvert
 	public static TiDimension toTiDimension(Object value, int valueType)
 	{
 		if (value instanceof Number) {
-			value = value.toString() + TiApplication.getInstance().getDefaultUnit();
+			return TiDimension.fromNumber((Number) value, valueType);
 		}
 		if (value instanceof String) {
 			return toTiDimension((String) value, valueType);
