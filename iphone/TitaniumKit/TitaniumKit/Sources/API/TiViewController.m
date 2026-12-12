@@ -7,6 +7,7 @@
 
 #import "TiViewController.h"
 #import "TiApp.h"
+#import "TiLayoutQueue.h"
 #import "TiSceneRegistry.h"
 
 @implementation TiViewController
@@ -91,6 +92,14 @@
   if (_proxy != nil && !CGRectEqualToRect([_proxy sandboxBounds], [[self view] bounds])) {
     [_proxy parentSizeWillChange];
   }
+#ifndef TI_USE_AUTOLAYOUT
+  if (_proxy != nil && [self view].window != nil && [_proxy willBeRelaying]) {
+    // The size or the safe area changed during this UIKit layout pass (e.g. a tab that is shown for the first
+    // time only gets its safe area once it is in the window). Waiting for the layout timer would draw one frame
+    // with the old layout, so the content would jump into the safe area afterwards.
+    [TiLayoutQueue layoutPendingProxies];
+  }
+#endif
   [super viewDidLayoutSubviews];
 }
 

@@ -17,6 +17,8 @@
 NSMutableArray *layoutArray = nil;
 CFRunLoopTimerRef layoutTimer = NULL;
 static dispatch_queue_t layoutQueue;
+// Only touched on the main thread
+static BOOL layoutRefreshInProgress = NO;
 
 void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
 {
@@ -31,9 +33,12 @@ void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
     }
   });
 
+  BOOL wasInProgress = layoutRefreshInProgress;
+  layoutRefreshInProgress = YES;
   for (TiViewProxy *thisProxy in localLayoutArray) {
     [TiLayoutQueue layoutProxy:thisProxy];
   }
+  layoutRefreshInProgress = wasInProgress;
   RELEASE_TO_NIL(localLayoutArray);
 }
 
@@ -55,6 +60,24 @@ void performLayoutRefresh(CFRunLoopTimerRef timer, void *info)
       layoutTimer = NULL;
     }
   });
+}
+
++ (void)layoutPendingProxies
+{
+  if (![NSThread isMainThread] || layoutRefreshInProgress) {
+    return;
+  }
+  // A layout pass can enqueue further proxies (e.g. the safe area view of a window), so run a few passes.
+  for (NSUInteger pass = 0; pass < 4; pass++) {
+    __block BOOL hasPendingProxies = NO;
+    dispatch_sync(layoutQueue, ^{
+      hasPendingProxies = [layoutArray count] > 0;
+    });
+    if (!hasPendingProxies) {
+      break;
+    }
+    performLayoutRefresh(NULL, NULL);
+  }
 }
 
 + (void)layoutProxy:(TiViewProxy *)thisProxy
