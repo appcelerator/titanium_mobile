@@ -105,6 +105,7 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 
 	private boolean onDestroyFired = false;
 	private boolean wasFinishCalled = false; // Set true if finish() or finishAffinity() was called on this activity.
+	private boolean isFinishRequested = false; // Set true once this activity started to finish and its window was removed.
 	private int originalOrientationMode = -1;
 	private boolean inForeground = false; // Indicates whether this activity is in foreground or not.
 	private final TiWeakList<OnLifecycleEvent> lifecycleListeners = new TiWeakList<>();
@@ -1129,6 +1130,12 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 	 */
 	protected void handleBackNavigation()
 	{
+		// Ignore a back navigation that arrives after this activity started to finish.
+		// Its window is no longer counted as open, so the exit handling below would be wrong.
+		if (this.isFinishRequested) {
+			return;
+		}
+
 		// If the soft keyboard is showing, back must only dismiss it. This matches the legacy
 		// back-key behavior where the IME consumed KEYCODE_BACK before it reached the activity.
 		// With "enableOnBackInvokedCallback" enabled, some IMEs do not register their own back
@@ -2064,8 +2071,27 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 		// Remove this activity from the app-wide Titanium UI stack.
 		TiApplication.removeFromActivityStack(this);
 
+		// Stop counting this activity's window as open while the exit transition runs.
+		removeFinishingWindow();
+
 		// Finish this activity after its exit transition, if supported.
 		super.finishAfterTransition();
+	}
+
+	/**
+	 * Removes this activity's window from the global collection as soon as this activity finishes.
+	 * <p>
+	 * The OS can call onDestroy() long after finish(). If the window stays in the collection until then,
+	 * a 2nd back navigation on the window below does not see that it is the last window. The root
+	 * activity is then left alive with no UI, which shows the launch screen.
+	 */
+	private void removeFinishingWindow()
+	{
+		this.isFinishRequested = true;
+		if (this.launchIntent != null) {
+			TiActivityWindows.removeWindow(
+				this.launchIntent.getIntExtra(TiC.INTENT_PROPERTY_WINDOW_ID, TiActivityWindows.INVALID_WINDOW_ID));
+		}
 	}
 
 	@Override
@@ -2114,6 +2140,9 @@ public abstract class TiBaseActivity extends AppCompatActivity implements TiActi
 				TiApplication.terminateActivityStack();
 			}
 		}
+
+		// Stop counting this activity's window as open. Must be done after the above root activity handling.
+		removeFinishingWindow();
 	}
 
 	/**
